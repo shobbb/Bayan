@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { llmComprehensionResponseSchema, llmGradeResponseSchema } from './schemas';
-import { buildComprehensionPrompt, buildGradingPrompt } from './prompts';
+import { buildComprehensionPrompt, buildGradingPrompt, LEARNER_LEVEL } from './prompts';
 
 const valid = {
   type: 'multipleChoice' as const,
@@ -86,5 +86,33 @@ describe('grading', () => {
     for (const part of ['فِقْرَةٌ', 'Question: لِمَاذَا؟', 'Model answer: لِأَنَّ الْمَطَرَ نَزَلَ', "Learner's answer: بسبب المطر"]) {
       expect(prompt).toContain(part);
     }
+  });
+
+  it('tells the grader who it is marking: a B1 learner, whose wording will be rough', () => {
+    const prompt = buildGradingPrompt({
+      titleAr: 'عُنْوَانٌ',
+      paragraphs: ['فِقْرَةٌ'],
+      question: 'مَا الْفِكْرَةُ؟',
+      referenceAnswer: 'جَوَابٌ',
+      learnerAnswer: 'جواب',
+    });
+
+    expect(LEARNER_LEVEL).toContain('B1');
+    expect(prompt).toContain(LEARNER_LEVEL);
+    expect(prompt).toContain('simple enough for a B1 reader');
+  });
+
+  // A question about an article's point can be answered with its message to
+  // the reader; a grader steered by a summary-shaped model answer failed that.
+  it('accepts the message to the reader as an answer to a question about the point', () => {
+    const prompt = buildGradingPrompt({
+      titleAr: 'عُنْوَانٌ',
+      paragraphs: ['فِقْرَةٌ'],
+      question: 'مَا الْفِكْرَةُ؟',
+      referenceAnswer: 'جَوَابٌ',
+      learnerAnswer: 'جواب',
+    });
+
+    expect(prompt).toContain('what the article wants its reader to take away');
   });
 });

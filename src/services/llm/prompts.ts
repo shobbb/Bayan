@@ -264,16 +264,24 @@ export function buildComprehensionPrompt(params: ComprehensionPromptParams): str
   ].join('\n\n');
 }
 
-const BASE_GRADING_INSTRUCTIONS = `You are marking a learner's answer to a reading-comprehension question on a short Arabic article. The learner is still learning Arabic.
+/**
+ * The learner's level, as the grader should picture them. Fixed for now: the
+ * app has one learner. A Settings field is the obvious next step if that
+ * changes.
+ */
+export const LEARNER_LEVEL = 'B1 (CEFR, intermediate)';
+
+const BASE_GRADING_INSTRUCTIONS = `You are marking a learner's answer to a reading-comprehension question on a short Arabic article. The learner's Arabic is at ${LEARNER_LEVEL} level: they read well enough to follow the article, but write in simple sentences with limited vocabulary, and make grammar and spelling mistakes. Mark what a B1 learner can reasonably be expected to write.
 
 Judge whether the answer shows the learner understood what the article says on this point.
-- Judge meaning, not form. Ignore missing or wrong vowel marks, spelling slips, grammar mistakes and short answers, as long as the meaning is right and clear.
-- The model answer is a guide to what the article supports, not the only acceptable wording. An answer that makes the same point in other words passes.
+- Judge meaning, not form. Ignore missing or wrong vowel marks, spelling slips, grammar mistakes, awkward word order and short answers, as long as the meaning comes through. Where the wording is muddled, read for what the learner is most plausibly trying to say before deciding it is unclear.
+- The model answer is a guide to what the article supports, not the only acceptable wording or angle. An answer that makes the same point in other words passes.
+- For a question about the article's idea, purpose or message, an answer may state what the article wants its reader to take away rather than retell the events; it passes if the article supports it, and does not need to summarise the story as well.
 - An answer that is wrong, contradicts the article, misses the point the question asks about, or is too vague to show understanding does not pass.
 
-"feedback" is one or two short sentences in simple Modern Standard Arabic, fully vowelled, addressed to the learner:
+"feedback" is one or two short sentences, fully vowelled, addressed to the learner, in Modern Standard Arabic simple enough for a B1 reader: common words, short sentences.
 - If it passes, confirm briefly what they got right.
-- If it does not pass, say what is wrong or missing and point them back to the part of the article that answers it, without giving the answer away.
+- If it does not pass, say what is wrong or missing and point them back to the part of the article that answers it, without giving the answer away. If the problem is that part of the answer cannot be understood, say which part.
 
 Respond with strict JSON only, with no prose before or after and no markdown code fence:
 { "pass": boolean, "feedback": string }`;
