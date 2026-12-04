@@ -182,6 +182,16 @@
 .library__badge--read {
   inset-inline-start: auto;
   inset-inline-end: var(--space-2);
+  /* Green and a size up, so a read article can be spotted while scrolling.
+     One fixed green rather than --success: that token turns pale in dark mode,
+     where a white tick on it would wash out. The ring keeps it clear of busy
+     photographs. */
+  width: 26px;
+  height: 26px;
+  background: #2f9e5b;
+  box-shadow:
+    0 0 0 2px rgb(255 255 255 / 0.9),
+    0 1px 4px rgb(0 0 0 / 0.35);
 }
 
 /* The top corner, so it never collides with the video and read badges along

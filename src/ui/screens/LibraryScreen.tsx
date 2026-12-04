@@ -95,7 +95,7 @@ function ArticleCard({
         )}
         {readAt !== null && (
           <span className="library__badge library__badge--read" title="Read">
-            <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true">
               <path
                 d="M2 6.3 4.6 9 10 3.2"
                 fill="none"
