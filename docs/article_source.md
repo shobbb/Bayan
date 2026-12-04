@@ -118,12 +118,12 @@ own ladder: **50 articles filed under elementary/intermediate are published as
 Introductory**, a level the two-way crawl had nowhere to put. The library's
 ladder is introductory → elementary → intermediate.
 
-`REQ-A14` `difficulty` shows as a word, not a number: very easy, easy, medium,
-hard, very hard. It is a quintile of the share of each article's vocabulary that
-was unknown *to one learner at one moment*, so it ranks these articles against
-each other and means nothing in absolute terms — which is the case for naming
-the steps rather than printing "4/5", a figure that invites being read as a
-measurement of the text.
+`REQ-A14` Each card shows the publisher's level (`aj_level`: Introductory,
+Elementary, Intermediate) as a coloured word, not `difficulty`. `difficulty`
+was a quintile of the share of each article's vocabulary that was unknown *to
+one learner at one moment*: it never updated as they learned, judged words
+alone, and bore no relation to the publisher's levels (its five steps held the
+Introductory articles almost evenly). It stays in the data, unshown.
 
 The library is **not** sorted by it. Every card states its own step, so
 reordering the grid underneath the reader answers a question they can already

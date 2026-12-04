@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Article, ArticleSource } from '@/domain/articles/types';
-import { DifficultyLabel } from '@/ui/components/DifficultyLabel';
 import { describeFailure, type Failure } from '@/ui/failure';
 import { listLibrary, type LibraryEntry } from '@/services/articles/articleService';
 import { articlesMissingDefinitions } from '@/services/articles/definitionCoverage';
+import '@/ui/components/DifficultyLabel.css';
 import './LibraryScreen.css';
 
 export interface LibraryScreenProps {
@@ -14,6 +14,20 @@ export interface LibraryScreenProps {
 
 /** Publisher's own ladder, easiest first. */
 const LEVEL_ORDER = ['introductory', 'elementary', 'intermediate'];
+
+/**
+ * Each level in the difficulty colours, a step apart: green, yellow, orange.
+ * Not red for the top of a three-step ladder — intermediate is the hardest
+ * here, not hard in any absolute sense.
+ */
+const LEVEL_COLOUR: Record<string, number> = { introductory: 2, elementary: 3, intermediate: 4 };
+
+/** The publisher's level, as a coloured word on the card. Nothing for an unknown one. */
+function LevelLabel({ level }: { level: string }) {
+  const colour = LEVEL_COLOUR[level];
+  if (!colour) return null;
+  return <span className={`difficulty difficulty--${colour}`}>{capitalize(level)}</span>;
+}
 
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -113,13 +127,15 @@ function ArticleCard({
       <span dir="rtl" lang="ar" className="library__card-title">
         {article.titleAr}
       </span>
-      {/* Difficulty leads: it is what decides whether to open this at all, and
-          it is the only coloured thing on the card. Length is the other half of
-          "have I got time for this now". The level is not here — it is a filter
-          above, and it was answering the same question as the difficulty. */}
+      {/* The publisher's level leads: it is what decides whether to open this
+          at all, and it is the only coloured thing on the card. Length is the
+          other half of "have I got time for this now". This used to be a
+          difficulty measured against the reader's vocabulary at one moment,
+          which went stale as they learned and judged words alone; the
+          publisher's level is set by people who wrote the text for learners. */}
       <span className="library__card-meta">
-        <DifficultyLabel level={article.difficulty} />
-        {article.difficulty !== null && article.wordCount !== null && ' · '}
+        <LevelLabel level={article.level} />
+        {LEVEL_COLOUR[article.level] && article.wordCount !== null && ' · '}
         {article.wordCount !== null && `${article.wordCount} words`}
       </span>
     </button>
