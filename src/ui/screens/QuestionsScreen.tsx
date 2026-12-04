@@ -212,6 +212,8 @@ export function QuestionsScreen({
 
           {question.kind === 'multipleChoice' ? (
             <MultipleChoice
+              // Remounted per question, so a selection never carries over.
+              key={position}
               question={question}
               chosen={answer?.kind === 'multipleChoice' ? answer.chosen : null}
               onChoose={choose}
@@ -338,29 +340,46 @@ function MultipleChoice({
   chosen: number | null;
   onChoose: (index: number) => void;
 }) {
+  // A tap selects; Check answer commits. Grading on the tap itself made a
+  // mis-tap a wrong answer, with no way to take it back.
+  const [selected, setSelected] = useState<number | null>(null);
+
   function stateFor(index: number): string {
-    if (chosen === null) return '';
+    if (chosen === null) return index === selected ? ' tile--selected' : '';
     if (index === question.correctIndex) return ' tile--correct';
     return index === chosen ? ' tile--wrong' : '';
   }
 
   return (
-    <ul className="drill__options">
-      {question.options.map((option, index) => (
-        <li key={index}>
-          <button
-            type="button"
-            className={'tile drill__option questions-screen__option' + stateFor(index)}
-            disabled={chosen !== null}
-            onClick={() => onChoose(index)}
-          >
-            <span dir="rtl" lang="ar" className="drill__option-text--arabic">
-              {option}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="drill__options">
+        {question.options.map((option, index) => (
+          <li key={index}>
+            <button
+              type="button"
+              className={'tile drill__option questions-screen__option' + stateFor(index)}
+              disabled={chosen !== null}
+              aria-pressed={chosen === null ? index === selected : undefined}
+              onClick={() => setSelected(index)}
+            >
+              <span dir="rtl" lang="ar" className="drill__option-text--arabic">
+                {option}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {chosen === null && (
+        <button
+          type="button"
+          className="btn btn--primary btn--block drill__advance"
+          disabled={selected === null}
+          onClick={() => selected !== null && onChoose(selected)}
+        >
+          Check answer
+        </button>
+      )}
+    </>
   );
 }
 
