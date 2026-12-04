@@ -63,6 +63,17 @@ describe('judgeArabicDefinition', () => {
     expect(judgeArabicDefinition(RIYADA, 'حَرَكَةُ الجِسْمِ لِلصِّحَّةِ').ok).toBe(true);
   });
 
+  // A related word is often the clearest way in. This was refused for using
+  // الْبَحْر (the sea) to explain أَبْحَرَ (set sail), and it is a good definition.
+  it('keeps a definition that uses a related word among plenty of others', () => {
+    expect(judgeArabicDefinition('أَبْحَرَ', 'سَافَرَ فَوْقَ مَاءِ الْبَحْرِ بِسَفِينَةٍ').ok).toBe(true);
+  });
+
+  it('still refuses a related word padded out with particles', () => {
+    expect(judgeArabicDefinition('أَبْحَرَ', 'أَبْحَرَ فِي الْبَحْرِ').reason).toBe('repeatsHeadword');
+    expect(judgeArabicDefinition('أَبْحَرَ', 'رَكِبَ الْبَحْرَ').reason).toBe('repeatsHeadword');
+  });
+
   it('does not flag a root match against a headword shorter than a root', () => {
     expect(judgeArabicDefinition('فِي', 'دَاخِلَ شَيْءٍ مَا').ok).toBe(true);
   });

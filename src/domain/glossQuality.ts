@@ -54,16 +54,39 @@ const MIN_TASHKEEL_DENSITY = 0.4;
  * first is the cheaper mistake but not by much, so this does not try to be
  * clever.
  */
-function sharesRoot(a: string, b: string): boolean {
-  const headword = radicals(a);
+function sharesRootWith(headword: string, word: string): boolean {
   if (headword.length < 3) return false;
-
-  const candidates = b.split(/\s+/).map(radicals);
   for (let i = 0; i + 3 <= headword.length; i++) {
-    const run = headword.slice(i, i + 3);
-    if (candidates.some((word) => word.includes(run))) return true;
+    if (word.includes(headword.slice(i, i + 3))) return true;
   }
   return false;
+}
+
+/**
+ * Other words a definition needs, beyond any from the headword's root, before
+ * it counts as explaining the word rather than repeating it.
+ *
+ * A related word is often the clearest way in: أَبْحَرَ (set sail) is best
+ * explained with الْبَحْر (the sea), and "سَافَرَ فَوْقَ مَاءِ الْبَحْرِ بِسَفِينَةٍ"
+ * was being thrown away for it. What the rule is for is the circular answer —
+ * "مُمَارَسَةُ الرِّيَاضَةِ" for الرِّيَاضَة, where the related word is the whole
+ * of the explanation. Counted in content words of three letters or more, so a
+ * few particles (فِي، مِنْ) cannot pad a circular answer past it.
+ */
+const MIN_OTHER_CONTENT_WORDS = 3;
+
+/**
+ * Whether the definition leans on the headword's own root for its meaning:
+ * it uses a word from that root and says too little else to explain it.
+ */
+function repeatsHeadword(a: string, b: string): boolean {
+  const headword = radicals(a);
+  const words = b.split(/\s+/).map(radicals).filter((word) => word.length > 0);
+  const fromRoot = words.filter((word) => sharesRootWith(headword, word));
+  if (fromRoot.length === 0) return false;
+
+  const others = words.filter((word) => !sharesRootWith(headword, word) && word.length >= 3);
+  return others.length < MIN_OTHER_CONTENT_WORDS;
 }
 
 /**
@@ -127,7 +150,7 @@ export function judgeArabicDefinition(headword: string, definition: string): Glo
   if (tashkeelDensity(text) < MIN_TASHKEEL_DENSITY) {
     return { ok: false, reason: 'notVowelled' };
   }
-  if (sharesRoot(headword, text)) return { ok: false, reason: 'repeatsHeadword' };
+  if (repeatsHeadword(headword, text)) return { ok: false, reason: 'repeatsHeadword' };
 
   return OK;
 }
