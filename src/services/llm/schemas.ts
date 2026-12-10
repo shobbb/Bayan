@@ -103,17 +103,19 @@ export const llmGradeResponseSchema = z.object({
 
 export type LlmGradeResponse = z.infer<typeof llmGradeResponseSchema>;
 
-/** One invented life situation for Speaking, which its sentences come from. */
-export const llmScenarioSchema = z.object({ scenario: z.string().min(1) });
-export type LlmScenarioResponse = z.infer<typeof llmScenarioSchema>;
-
-/** Sentences to translate into Arabic, each with a model translation (Speaking). */
-export const llmTranslationSentencesSchema = z.object({
-  sentences: z
-    .array(z.object({ english: z.string().min(1), arabic: z.string().min(1) }))
+/** Speaking cards: a life situation each, a sentence said in it, and its translation. */
+export const llmSpeakingCardsSchema = z.object({
+  cards: z
+    .array(
+      z.object({
+        scenario: z.string().min(1),
+        english: z.string().min(1),
+        arabic: z.string().min(1),
+      }),
+    )
     .min(1),
 });
-export type LlmTranslationSentencesResponse = z.infer<typeof llmTranslationSentencesSchema>;
+export type LlmSpeakingCardsResponse = z.infer<typeof llmSpeakingCardsSchema>;
 
 /** The verdict on one translation, with the learner's own sentence corrected. */
 export const llmTranslationGradeSchema = z.object({

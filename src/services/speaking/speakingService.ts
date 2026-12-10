@@ -17,7 +17,7 @@ import {
   type TranslationVerdict,
 } from '@/domain/speaking/types';
 import { getSetting, setSetting } from '@/data/settingsRepository';
-import { generateScenario, generateTranslationSentences, gradeTranslation } from '@/services/llm/generate';
+import { generateSpeakingCards, gradeTranslation } from '@/services/llm/generate';
 import { getApiKey } from '@/services/platform/storage';
 import { MissingApiKeyError } from '@/services/rounds/missingApiKey';
 
@@ -40,77 +40,94 @@ async function requireKey(): Promise<string> {
   return apiKey;
 }
 
-const SCENARIO_SETTING_KEY = 'speakingScenario';
-const HISTORY_SETTING_KEY = 'speakingScenarioHistory';
+const RECENT_SETTING_KEY = 'speakingRecent';
 
-/** How many past scenarios a new one is told to stay away from. */
-export const SCENARIO_HISTORY_LIMIT = 40;
+/** How much history each new batch is told to avoid. */
+export const RECENT_LIMIT = 40;
 
-/**
- * The scenario the learner was last practising in, so reopening the tab shows
- * it again rather than asking the model for a new one.
- */
-export async function loadCurrentScenario(): Promise<string | null> {
-  const stored = await getSetting<string>(SCENARIO_SETTING_KEY).catch(() => null);
-  return typeof stored === 'string' && stored.trim() !== '' ? stored : null;
+/** What was shown lately, kept between visits so a new session does not start over. */
+export interface SpeakingRecent {
+  sentences: string[];
+  scenarios: string[];
 }
 
-export async function loadScenarioHistory(): Promise<string[]> {
-  const stored = await getSetting<unknown>(HISTORY_SETTING_KEY).catch(() => null);
-  return Array.isArray(stored)
-    ? stored.filter((v): v is string => typeof v === 'string').slice(-SCENARIO_HISTORY_LIMIT)
-    : [];
+export async function loadSpeakingRecent(): Promise<SpeakingRecent> {
+  const stored = await getSetting<SpeakingRecent>(RECENT_SETTING_KEY).catch(() => null);
+  const list = (value: unknown) =>
+    Array.isArray(value)
+      ? value.filter((v): v is string => typeof v === 'string').slice(-RECENT_LIMIT)
+      : [];
+  return { sentences: list(stored?.sentences), scenarios: list(stored?.scenarios) };
 }
 
-/**
- * Makes this the current scenario and adds it to the history, invented or
- * written by the learner alike, so neither comes back as a "new" one later.
- * Returns the history as it now stands.
- */
-export async function adoptScenario(scenario: string, history: readonly string[]): Promise<string[]> {
-  const next = [...history.filter((v) => v !== scenario), scenario].slice(-SCENARIO_HISTORY_LIMIT);
-  await Promise.all([
-    setSetting(SCENARIO_SETTING_KEY, scenario),
-    setSetting(HISTORY_SETTING_KEY, next),
-  ]).catch(() => undefined);
+/** Adds one shown card to the history and stores it. Returns the new history. */
+export async function rememberShown(
+  recent: SpeakingRecent,
+  card: TranslationExercise,
+): Promise<SpeakingRecent> {
+  const push = (list: string[], item: string) =>
+    [...list.filter((v) => v !== item), item].slice(-RECENT_LIMIT);
+  const next = {
+    sentences: push(recent.sentences, card.english),
+    scenarios: push(recent.scenarios, card.scenario),
+  };
+  await setSetting(RECENT_SETTING_KEY, next).catch(() => undefined);
   return next;
 }
 
-/** Step one: a new life situation to practise in, away from recent ones. */
-export async function inventScenario(
-  history: readonly string[],
-  config: AppConfig,
-  random: () => number = Math.random,
-): Promise<string> {
-  const response = await generateScenario(
-    { avoid: history, seed: Math.floor(random() * 1_000_000) },
-    config.models.translation,
-    await requireKey(),
-    config.generation.maxValidationRetries,
-  );
-  return response.scenario.trim();
+function toCards(cards: { scenario: string; english: string; arabic: string }[]): TranslationExercise[] {
+  return cards.map((c) => ({
+    scenario: c.scenario.trim(),
+    english: c.english.trim(),
+    reference: c.arabic.trim(),
+  }));
 }
 
 /**
- * Step two: a batch of things the learner would say in the scenario, none
- * repeating the sentences already given in it.
+ * Cards in situations the model invents, each its own, steered away from
+ * everything recent. A count of one is what a card's ↻ asks for.
  */
-export async function sentencesForScenario(
+export async function nextSpeakingCards(
   level: CefrLevel,
-  scenario: string,
-  given: readonly string[],
+  recent: SpeakingRecent,
   config: AppConfig,
+  count: number = SENTENCES_PER_BATCH,
+  random: () => number = Math.random,
 ): Promise<TranslationExercise[]> {
-  const response = await generateTranslationSentences(
-    { scenario, level, levelBrief: LEVEL_BRIEF[level], count: SENTENCES_PER_BATCH, avoid: given },
+  const response = await generateSpeakingCards(
+    {
+      level,
+      levelBrief: LEVEL_BRIEF[level],
+      count,
+      avoid: recent.sentences,
+      avoidScenarios: recent.scenarios,
+      seed: Math.floor(random() * 1_000_000),
+    },
     config.models.translation,
     await requireKey(),
     config.generation.maxValidationRetries,
   );
-  const seen = new Set(given.map((s) => s.trim().toLowerCase()));
-  return response.sentences
-    .map((s) => ({ english: s.english.trim(), reference: s.arabic.trim() }))
-    .filter((s) => !seen.has(s.english.toLowerCase()));
+  const seen = new Set(recent.sentences.map((s) => s.trim().toLowerCase()));
+  return toCards(response.cards).filter((c) => !seen.has(c.english.toLowerCase()));
+}
+
+/** A card for a situation the learner wrote, used as given. */
+export async function cardForScenario(
+  level: CefrLevel,
+  scenario: string,
+  recent: SpeakingRecent,
+  config: AppConfig,
+): Promise<TranslationExercise> {
+  const response = await generateSpeakingCards(
+    { level, levelBrief: LEVEL_BRIEF[level], count: 1, avoid: recent.sentences, scenario: scenario.trim() },
+    config.models.translation,
+    await requireKey(),
+    config.generation.maxValidationRetries,
+  );
+  const [card] = toCards(response.cards);
+  if (!card) throw new Error('No sentence came back for that situation. Try again.');
+  // The learner's own wording, whatever the model echoed.
+  return { ...card, scenario: scenario.trim() };
 }
 
 /** Marks one translation. Rejects when the call fails; nothing is stored either way. */

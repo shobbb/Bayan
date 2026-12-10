@@ -305,16 +305,30 @@ export function buildGradingPrompt(params: GradingPromptParams): string {
   ].join('\n\n');
 }
 
-const BASE_SCENARIO_INSTRUCTIONS = `Invent one everyday life situation for a learner of Arabic to practise speaking in. Describe it in one short line, written to the learner as "you": where you are, who you are talking to, and what is happening.
+const BASE_SPEAKING_CARDS_INSTRUCTIONS = `You are writing speaking practice for a learner of Arabic: moments from everyday life, and one thing the learner would say out loud in each, for them to put into Modern Standard Arabic.
 
-It should be a real moment from a life, the kind of thing people actually talk through. For example: your first day at a new school, catching up with a coworker after the holidays, telling your landlord the heating is broken, visiting your grandparents for Eid, a job interview, planning a trip with a friend, comforting a friend who failed an exam.
+Each card has:
+- "scenario": one short line describing an everyday life situation, written to the learner as "you": where you are, who you are talking to, and what is happening. A real moment from a life, the kind of thing people actually talk through — for example: your first day at a new school, catching up with a coworker after the holidays, telling your landlord the heating is broken, visiting your grandparents for Eid, a job interview, planning a trip with a friend, comforting a friend who failed an exam.
+- "english": one natural sentence the learner would say out loud in that situation, in the first person — asking, telling, reacting, explaining or suggesting — using vocabulary that belongs to the situation.
+- "arabic": one good Modern Standard Arabic translation of it, fully vowelled (tashkeel on every word).
+
+Every sentence must be pitched at the learner's level, described below, in grammar and length, and must translate naturally into Modern Standard Arabic (no wordplay, slang or culture-bound idioms with no Arabic equivalent).
 
 Respond with strict JSON only, with no prose before or after and no markdown code fence:
-{ "scenario": string }`;
+{ "cards": [ { "scenario": string, "english": string, "arabic": string } ] }`;
 
-export interface ScenarioPromptParams {
-  /** Recent scenarios, so the new one goes somewhere else. */
+export interface SpeakingCardsPromptParams {
+  /** CEFR level, e.g. "B1". */
+  level: string;
+  /** What that level means for the sentences to write. */
+  levelBrief: string;
+  count: number;
+  /** Recent sentences, not to be repeated. */
   avoid: readonly string[];
+  /** Recent situations, so invented ones go somewhere new. */
+  avoidScenarios?: readonly string[];
+  /** A situation the learner wrote, used as given for a single card. */
+  scenario?: string;
   /**
    * A number that changes every call. The models take no temperature, and an
    * identical prompt invites the same answer; this makes no two alike.
@@ -322,51 +336,22 @@ export interface ScenarioPromptParams {
   seed?: number;
 }
 
-/** Step one of Speaking: one life situation, which the sentences then come from. */
-export function buildScenarioPrompt(params: ScenarioPromptParams): string {
+/** Speaking cards: a life situation each, and what the learner would say in it. */
+export function buildSpeakingCardsPrompt(params: SpeakingCardsPromptParams): string {
+  const given = params.scenario !== undefined && params.scenario.trim() !== '';
   return [
-    BASE_SCENARIO_INSTRUCTIONS,
-    params.avoid.length > 0
-      ? `Make it different from these recent ones:\n${params.avoid.map((s) => `- ${s}`).join('\n')}`
+    BASE_SPEAKING_CARDS_INSTRUCTIONS,
+    `Learner level: ${params.level} (CEFR) — ${params.levelBrief}.`,
+    given
+      ? `Write one card for this situation, and return it as the scenario exactly as given: ${params.scenario!.trim()}`
+      : `Invent ${params.count} situations, one card each, as different as possible from each other and from the recent ones listed. Across the cards, do not reuse the same main verbs or nouns.`,
+    !given && params.avoidScenarios && params.avoidScenarios.length > 0
+      ? `Recent situations — go somewhere else:\n${params.avoidScenarios.map((s) => `- ${s}`).join('\n')}`
       : '',
-    params.seed !== undefined ? `Variety seed: ${params.seed}. Let it push your choice somewhere unexpected.` : '',
-  ]
-    .filter((section) => section.trim().length > 0)
-    .join('\n\n');
-}
-
-const BASE_TRANSLATION_SENTENCES_INSTRUCTIONS = `You are writing English sentences for a learner of Arabic to translate into Modern Standard Arabic, as practice in speaking.
-
-Write things the learner would say out loud in the situation below, in the first person, as the conversation unfolds. Mix asking, telling, reacting, explaining and suggesting. Each is one natural spoken sentence.
-
-Use vocabulary specific to the situation, and do not repeat the same main verbs or nouns. Each sentence must translate naturally into Modern Standard Arabic (no wordplay, slang or culture-bound idioms with no Arabic equivalent).
-
-For each sentence, also give one good Modern Standard Arabic translation, fully vowelled (tashkeel on every word).
-
-Respond with strict JSON only, with no prose before or after and no markdown code fence:
-{ "sentences": [ { "english": string, "arabic": string } ] }`;
-
-export interface TranslationSentencesPromptParams {
-  /** The situation every sentence comes from. */
-  scenario: string;
-  /** CEFR level, e.g. "B1". */
-  level: string;
-  /** What that level means for the sentences to write. */
-  levelBrief: string;
-  count: number;
-  /** Sentences already given in this situation, so it does not repeat them. */
-  avoid: readonly string[];
-}
-
-/** Step two of Speaking: sentences the learner would say in the scenario. */
-export function buildTranslationSentencesPrompt(params: TranslationSentencesPromptParams): string {
-  return [
-    BASE_TRANSLATION_SENTENCES_INSTRUCTIONS,
-    `The situation: ${params.scenario}`,
-    `Write ${params.count} sentences. Pitch every one at ${params.level} (CEFR) — ${params.levelBrief}.`,
     params.avoid.length > 0
-      ? `Do not repeat or closely paraphrase these sentences already given:\n${params.avoid.map((s) => `- ${s}`).join('\n')}`
+      ? `Do not repeat or closely paraphrase these recent sentences:\n${params.avoid.map((s) => `- ${s}`).join('\n')}`
       : '',
+    !given && params.seed !== undefined ? `Variety seed: ${params.seed}. Let it push your choices somewhere unexpected.` : '',
   ]
     .filter((section) => section.trim().length > 0)
     .join('\n\n');

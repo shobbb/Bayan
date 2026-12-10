@@ -29,6 +29,8 @@ export const LEVEL_BRIEF: Record<CefrLevel, string> = {
 
 /** One sentence to translate, with a good translation kept back as a guide. */
 export interface TranslationExercise {
+  /** The life situation the sentence is said in, shown above it and editable. */
+  scenario: string;
   english: string;
   /** Fully vowelled. Shown after marking, never before. */
   reference: string;

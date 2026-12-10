@@ -13,17 +13,15 @@ import {
   llmGlossesResponseSchema,
   llmRoundResponseSchema,
   llmSentencesResponseSchema,
-  llmScenarioSchema,
   llmTranslationGradeSchema,
-  llmTranslationSentencesSchema,
+  llmSpeakingCardsSchema,
   type LlmComprehensionResponse,
   type LlmGradeResponse,
   type LlmGlossesResponse,
   type LlmRoundResponse,
   type LlmSentencesResponse,
-  type LlmScenarioResponse,
   type LlmTranslationGradeResponse,
-  type LlmTranslationSentencesResponse,
+  type LlmSpeakingCardsResponse,
 } from './schemas';
 import { salvageEntries, normalizeStructuralPunctuation } from './salvage';
 import {
@@ -32,17 +30,15 @@ import {
   buildGlossPrompt,
   buildRoundGenerationPrompt,
   buildSentenceGenerationPrompt,
-  buildScenarioPrompt,
   buildTranslationGradingPrompt,
-  buildTranslationSentencesPrompt,
+  buildSpeakingCardsPrompt,
   type ComprehensionPromptParams,
   type GradingPromptParams,
   type GlossPromptParams,
   type RoundPromptParams,
   type SentencePromptParams,
-  type ScenarioPromptParams,
   type TranslationGradingPromptParams,
-  type TranslationSentencesPromptParams,
+  type SpeakingCardsPromptParams,
 } from './prompts';
 
 export class LlmValidationError extends Error {
@@ -253,28 +249,16 @@ export async function gradeFreeResponse(
   return generateAndValidate(client, route, apiKey, prompt, llmGradeResponseSchema, maxRetries);
 }
 
-/** One invented life situation for Speaking. */
-export async function generateScenario(
-  params: ScenarioPromptParams,
+/** A batch of Speaking cards, or one for a situation the learner wrote. */
+export async function generateSpeakingCards(
+  params: SpeakingCardsPromptParams,
   route: ModelRoute,
   apiKey: string,
   maxRetries: number,
   client: LlmClient = anthropicClient,
-): Promise<LlmScenarioResponse> {
-  const prompt = buildScenarioPrompt(params);
-  return generateAndValidate(client, route, apiKey, prompt, llmScenarioSchema, maxRetries);
-}
-
-/** A batch of English sentences to translate, at one level, each with a model translation. */
-export async function generateTranslationSentences(
-  params: TranslationSentencesPromptParams,
-  route: ModelRoute,
-  apiKey: string,
-  maxRetries: number,
-  client: LlmClient = anthropicClient,
-): Promise<LlmTranslationSentencesResponse> {
-  const prompt = buildTranslationSentencesPrompt(params);
-  return generateAndValidate(client, route, apiKey, prompt, llmTranslationSentencesSchema, maxRetries);
+): Promise<LlmSpeakingCardsResponse> {
+  const prompt = buildSpeakingCardsPrompt(params);
+  return generateAndValidate(client, route, apiKey, prompt, llmSpeakingCardsSchema, maxRetries);
 }
 
 /** Marks one translation into Arabic: pass or not, feedback, and the learner's sentence corrected. */

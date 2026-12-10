@@ -10,14 +10,14 @@ import {
   type TranslationVerdict,
 } from '@/domain/speaking/types';
 import {
+  cardForScenario,
   gradeTranslationAnswer,
-  inventScenario,
-  loadCurrentScenario,
-  loadScenarioHistory,
   loadSpeakingLevel,
+  loadSpeakingRecent,
+  nextSpeakingCards,
+  rememberShown,
   saveSpeakingLevel,
-  sentencesForScenario,
-  adoptScenario,
+  type SpeakingRecent,
 } from '@/services/speaking/speakingService';
 import './SpeakingScreen.css';
 
@@ -25,14 +25,14 @@ export interface SpeakingScreenProps {
   onOpenSettings: () => void;
 }
 
-/** Fetch the next batch while this many sentences are still waiting. */
+/** Fetch the next batch while this many cards are still waiting. */
 const PREFETCH_AT = 2;
 
 /**
- * Reverse translation in one life situation at a time: a scenario at the top,
- * which the learner can refresh or rewrite, and the things they would say in
- * it, one at a time, to put into Arabic and have marked. Typed, or spoken with
- * the keyboard's dictation.
+ * Reverse translation, one card at a time: each card is a life situation and
+ * a thing you would say in it, to put into Arabic and have marked. Typed, or
+ * spoken with the keyboard's dictation. A card's situation can be swapped for
+ * a new one, or rewritten, and the sentence is written again for it.
  *
  * Nothing is asked of the model until Start: every call is on the reader's
  * key, and opening a tab is not asking for one.
@@ -40,36 +40,35 @@ const PREFETCH_AT = 2;
 export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const config = useConfig();
   const [level, setLevel] = useState<CefrLevel | null>(null);
-  const [scenario, setScenario] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   const [queue, setQueue] = useState<TranslationExercise[]>([]);
   const [index, setIndex] = useState(0);
-  /** What the model is doing now: inventing a scenario, or writing sentences. */
-  const [working, setWorking] = useState<'scenario' | 'sentences' | null>(null);
+  const [fetchingBatch, setFetchingBatch] = useState(false);
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
+  /** The current card is being replaced: a new situation, or the reader's own. */
+  const [replacing, setReplacing] = useState(false);
+  const [replaceFailure, setReplaceFailure] = useState<Failure | null>(null);
   const [scenarioDraft, setScenarioDraft] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [grading, setGrading] = useState(false);
   const [verdict, setVerdict] = useState<TranslationVerdict | null>(null);
   const [gradeFailure, setGradeFailure] = useState<Failure | null>(null);
 
-  const history = useRef<string[]>([]);
-  // Sentences already given in the current scenario, so a later batch in it
-  // does not repeat them. Cleared when the scenario changes.
-  const given = useRef<string[]>([]);
-  // Bumped whenever the scenario or level changes, so a call made for the old
-  // one is dropped when it lands rather than mixed into the new.
+  // Shown sentences and situations, kept between visits, so each call is told
+  // what to stay away from.
+  const recent = useRef<SpeakingRecent>({ sentences: [], scenarios: [] });
+  // Bumped when the level changes, so a call made for the old level is
+  // dropped when it lands rather than mixed into the new.
   const generation = useRef(0);
   const fetching = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadSpeakingLevel(), loadCurrentScenario(), loadScenarioHistory()]).then(
-      ([storedLevel, storedScenario, storedHistory]) => {
+    void Promise.all([loadSpeakingLevel(), loadSpeakingRecent()]).then(
+      ([storedLevel, storedRecent]) => {
         if (cancelled) return;
         setLevel(storedLevel);
-        setScenario(storedScenario);
-        history.current = storedHistory;
+        recent.current = storedRecent;
       },
     );
     return () => {
@@ -77,14 +76,14 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     };
   }, []);
 
-  const fetchSentences = useCallback(
-    (forLevel: CefrLevel, forScenario: string) => {
+  const fetchBatch = useCallback(
+    (forLevel: CefrLevel) => {
       if (fetching.current) return;
       fetching.current = true;
       const ticket = generation.current;
-      setWorking('sentences');
+      setFetchingBatch(true);
       setLoadFailure(null);
-      sentencesForScenario(forLevel, forScenario, given.current, config)
+      nextSpeakingCards(forLevel, recent.current, config)
         .then((batch) => {
           if (ticket === generation.current) setQueue((current) => [...current, ...batch]);
         })
@@ -94,7 +93,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
         .finally(() => {
           if (ticket === generation.current) {
             fetching.current = false;
-            setWorking(null);
+            setFetchingBatch(false);
           }
         });
     },
@@ -105,102 +104,88 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     setDraft('');
     setVerdict(null);
     setGradeFailure(null);
-  };
-
-  /** Everything below the scenario starts over: a new scenario or level. */
-  const startOver = () => {
-    generation.current += 1;
-    fetching.current = false;
-    given.current = [];
-    setQueue([]);
-    setIndex(0);
-    setLoadFailure(null);
-    setWorking(null);
-    resetAnswer();
-  };
-
-  /** Makes this the scenario, remembers it, and asks for its first sentences. */
-  const switchTo = (next: string, forLevel: CefrLevel) => {
-    startOver();
-    setScenario(next);
     setScenarioDraft(null);
-    void adoptScenario(next, history.current).then((updated) => {
-      history.current = updated;
-    });
-    fetchSentences(forLevel, next);
-  };
-
-  /** A scenario from the model, then its sentences: the two steps of a refresh. */
-  const inventAndStart = (forLevel: CefrLevel) => {
-    startOver();
-    const ticket = generation.current;
-    setWorking('scenario');
-    inventScenario(history.current, config)
-      .then((invented) => {
-        if (ticket === generation.current) switchTo(invented, forLevel);
-      })
-      .catch((error: unknown) => {
-        if (ticket === generation.current) {
-          setLoadFailure(describeFailure(error));
-          setWorking(null);
-        }
-      });
+    setReplaceFailure(null);
   };
 
   const start = () => {
     if (!level) return;
     setStarted(true);
-    if (scenario) switchTo(scenario, level);
-    else inventAndStart(level);
-  };
-
-  const refresh = () => {
-    if (!level || working === 'scenario') return;
-    setStarted(true);
-    inventAndStart(level);
-  };
-
-  const useEdited = () => {
-    const next = scenarioDraft?.trim();
-    if (!level || !next) return;
-    setStarted(true);
-    switchTo(next, level);
+    fetchBatch(level);
   };
 
   const chooseLevel = (next: CefrLevel) => {
     if (next === level) return;
     setLevel(next);
     void saveSpeakingLevel(next).catch(() => undefined);
-    // Mid-practice, the same scenario carries on at the new level; before
-    // Start, this only chooses where Start begins.
-    if (started && scenario) {
-      startOver();
-      fetchSentences(next, scenario);
+    // Mid-practice, the cards start over at the new level; before Start, this
+    // only chooses where Start begins.
+    if (started) {
+      generation.current += 1;
+      fetching.current = false;
+      setQueue([]);
+      setIndex(0);
+      setFetchingBatch(false);
+      setReplacing(false);
+      resetAnswer();
+      fetchBatch(next);
     }
   };
 
   const exercise = queue[index] ?? null;
 
-  // Keep a batch ahead, so the next sentence is ready when this one is done.
+  // Keep a batch ahead, so the next card is ready when this one is done.
   useEffect(() => {
-    if (
-      started &&
-      level &&
-      scenario &&
-      !loadFailure &&
-      working === null &&
-      queue.length - index <= PREFETCH_AT
-    ) {
-      fetchSentences(level, scenario);
+    if (started && level && !loadFailure && !fetchingBatch && queue.length - index <= PREFETCH_AT) {
+      fetchBatch(level);
     }
-  }, [started, level, scenario, queue.length, index, loadFailure, working, fetchSentences]);
+  }, [started, level, queue.length, index, loadFailure, fetchingBatch, fetchBatch]);
 
-  // Given in this scenario: a later batch in it steers clear.
+  // Shown: later calls steer clear of its sentence and situation.
   useEffect(() => {
-    if (exercise && !given.current.includes(exercise.english)) {
-      given.current = [...given.current, exercise.english];
-    }
+    if (!exercise) return;
+    void rememberShown(recent.current, exercise).then((updated) => {
+      recent.current = updated;
+    });
   }, [exercise]);
+
+  /** Puts a new card in place of the current one, from whichever call made it. */
+  const replaceCard = (make: () => Promise<TranslationExercise>) => {
+    if (replacing) return;
+    const ticket = generation.current;
+    const at = index;
+    setReplacing(true);
+    setReplaceFailure(null);
+    make()
+      .then((card) => {
+        if (ticket !== generation.current) return;
+        setQueue((current) => current.map((c, i) => (i === at ? card : c)));
+        resetAnswer();
+      })
+      .catch((error: unknown) => {
+        if (ticket === generation.current) setReplaceFailure(describeFailure(error));
+      })
+      .finally(() => {
+        if (ticket === generation.current) setReplacing(false);
+      });
+  };
+
+  const newSituation = () => {
+    if (!level) return;
+    const forLevel = level;
+    replaceCard(async () => {
+      const [card] = await nextSpeakingCards(forLevel, recent.current, config, 1);
+      if (!card) throw new Error('No new situation came back. Try again.');
+      return card;
+    });
+  };
+
+  const useOwnSituation = () => {
+    const written = scenarioDraft?.trim();
+    if (!level || !written) return;
+    const forLevel = level;
+    replaceCard(() => cardForScenario(forLevel, written, recent.current, config));
+  };
 
   const submit = () => {
     if (!level || !exercise || draft.trim() === '' || grading) return;
@@ -241,68 +226,6 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
         ))}
       </div>
 
-      {/* The situation every sentence below comes from. */}
-      {scenarioDraft === null ? (
-        <div className="speaking__scenario">
-          <p className="speaking__label">Scenario</p>
-          <p className="speaking__scenario-text">
-            {working === 'scenario'
-              ? 'Thinking of a situation…'
-              : (scenario ?? 'Press Start for a situation, or write your own.')}
-          </p>
-          <div className="speaking__scenario-actions">
-            <button
-              type="button"
-              className="btn btn--text btn--small"
-              disabled={working === 'scenario' || level === null}
-              onClick={refresh}
-              aria-label="New scenario"
-            >
-              ↻ New
-            </button>
-            <button
-              type="button"
-              className="btn btn--text btn--small"
-              disabled={working === 'scenario'}
-              onClick={() => setScenarioDraft(scenario ?? '')}
-            >
-              Edit
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="speaking__scenario">
-          <label className="speaking__label" htmlFor="speaking-scenario">
-            Scenario
-          </label>
-          <textarea
-            id="speaking-scenario"
-            className="speaking__scenario-input"
-            rows={2}
-            value={scenarioDraft}
-            placeholder="Where you are, who you're talking to, and what's happening"
-            onChange={(event) => setScenarioDraft(event.target.value)}
-          />
-          <div className="speaking__scenario-actions">
-            <button
-              type="button"
-              className="btn btn--secondary btn--small"
-              disabled={scenarioDraft.trim() === '' || level === null}
-              onClick={useEdited}
-            >
-              Use this scenario
-            </button>
-            <button
-              type="button"
-              className="btn btn--text btn--small"
-              onClick={() => setScenarioDraft(null)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
       {!started ? (
         <button
           type="button"
@@ -314,6 +237,89 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
         </button>
       ) : exercise ? (
         <section className="speaking__exercise">
+          {/* This card's situation: swap it for another, or write your own. */}
+          {scenarioDraft === null ? (
+            <div className="speaking__scenario">
+              <p className="speaking__label">Scenario</p>
+              <p className="speaking__scenario-text">
+                {replacing ? 'Thinking of a situation…' : exercise.scenario}
+              </p>
+              <div className="speaking__scenario-actions">
+                <button
+                  type="button"
+                  className="btn btn--text btn--small"
+                  disabled={replacing || grading}
+                  onClick={newSituation}
+                  aria-label="New situation for this card"
+                >
+                  ↻ New
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--text btn--small"
+                  disabled={replacing || grading}
+                  onClick={() => setScenarioDraft(exercise.scenario)}
+                >
+                  Edit
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="speaking__scenario">
+              <label className="speaking__label" htmlFor="speaking-scenario">
+                Scenario
+              </label>
+              <textarea
+                id="speaking-scenario"
+                className="speaking__scenario-input"
+                rows={2}
+                value={scenarioDraft}
+                readOnly={replacing}
+                placeholder="Where you are, who you're talking to, and what's happening"
+                onChange={(event) => setScenarioDraft(event.target.value)}
+              />
+              <div className="speaking__scenario-actions">
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--small"
+                  disabled={scenarioDraft.trim() === '' || replacing}
+                  aria-busy={replacing}
+                  onClick={useOwnSituation}
+                >
+                  {replacing ? 'Writing…' : 'New sentence for this'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--text btn--small"
+                  disabled={replacing}
+                  onClick={() => {
+                    setScenarioDraft(null);
+                    setReplaceFailure(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+          {replaceFailure && !replacing && (
+            <p className="speaking__failure" role="status">
+              {replaceFailure.message}
+              {replaceFailure.settingsWillHelp && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="btn btn--text btn--inline"
+                    onClick={onOpenSettings}
+                  >
+                    Open Settings
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+
           <p className="speaking__label">Say in Arabic</p>
           <p className="speaking__english">{exercise.english}</p>
 
@@ -323,7 +329,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             className="speaking__answer"
             rows={3}
             value={draft}
-            readOnly={passed || grading}
+            readOnly={passed || grading || replacing}
             placeholder="اكْتُبِ التَّرْجَمَةَ هُنَا"
             onChange={(event) => {
               setDraft(event.target.value);
@@ -387,7 +393,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             <button
               type="button"
               className="btn btn--primary btn--block speaking__action"
-              disabled={draft.trim() === '' || grading}
+              disabled={draft.trim() === '' || grading || replacing}
               aria-busy={grading}
               onClick={submit}
             >
@@ -420,8 +426,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
               className="btn btn--text btn--inline"
               onClick={() => {
                 setLoadFailure(null);
-                if (level && scenario) fetchSentences(level, scenario);
-                else if (level) inventAndStart(level);
+                if (level) fetchBatch(level);
               }}
             >
               Try again
@@ -430,7 +435,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
         </p>
       ) : (
         <p className="speaking__note" role="status">
-          {working === 'scenario' ? '' : 'Writing sentences…'}
+          Writing sentences…
         </p>
       )}
     </div>
