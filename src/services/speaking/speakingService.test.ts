@@ -82,7 +82,7 @@ describe('nextSpeakingCards', () => {
     const rolls = [0.1, 0.9, 0.5, 0.39, 0.4, 0.5];
     await service.nextSpeakingCards('B1', { sentences: [], scenarios: [] }, DEFAULT_APP_CONFIG, undefined, () => rolls.shift()!);
     expect(llm.cards.mock.calls[0]?.[0]).toMatchObject({
-      kinds: ['dialogue', 'sentence', 'sentence', 'dialogue', 'sentence'],
+      kinds: ['sentence', 'topic', 'dialogue', 'dialogue', 'dialogue'],
       seed: 500000,
     });
   });
@@ -114,9 +114,29 @@ describe('nextSpeakingCards', () => {
     expect(service.cardKind(card!)).toBe('dialogue');
   });
 
-  it('draws about two in five as dialogues', () => {
-    expect(pickCardKinds(3, () => 0.39)).toEqual(['dialogue', 'dialogue', 'dialogue']);
-    expect(pickCardKinds(2, () => 0.4)).toEqual(['sentence', 'sentence']);
+  it('draws each kind a third of the time', () => {
+    expect(pickCardKinds(1, () => 0)).toEqual(['sentence']);
+    expect(pickCardKinds(1, () => 0.34)).toEqual(['dialogue']);
+    expect(pickCardKinds(1, () => 0.67)).toEqual(['topic']);
+    expect(pickCardKinds(1, () => 0.9999)).toEqual(['topic']);
+  });
+
+  it('carries a topic card’s passage through', async () => {
+    llm.cards.mockResolvedValue({
+      cards: [
+        {
+          kind: 'topic',
+          scenario: 'You are telling a friend why you started keeping bees',
+          passage: [' بَدَأْتُ بِتَرْبِيَةِ النَّحْلِ. ', 'عِنْدِي خَلِيَّتَانِ.', 'الْعَسَلُ لَذِيذٌ.'],
+          english: 'The queen lays eggs all summer.',
+          arabic: 'تَضَعُ الْمَلِكَةُ الْبَيْضَ طَوَالَ الصَّيْفِ.',
+        },
+      ],
+    });
+    const [card] = await service.nextSpeakingCards('B1', { sentences: [], scenarios: [] }, DEFAULT_APP_CONFIG, ['topic']);
+    expect(card?.passage).toEqual(['بَدَأْتُ بِتَرْبِيَةِ النَّحْلِ.', 'عِنْدِي خَلِيَّتَانِ.', 'الْعَسَلُ لَذِيذٌ.']);
+    expect(card?.dialogue).toBeUndefined();
+    expect(service.cardKind(card!)).toBe('topic');
   });
 });
 
@@ -204,6 +224,8 @@ describe('the translation prompts', () => {
     expect(prompt).toContain('Invent 5 situations, one card each');
     expect(prompt).toContain('Card kinds, in this order: sentence, dialogue, sentence, sentence, dialogue.');
     expect(prompt).toContain('the last line is theirs');
+    expect(prompt).toContain('A "topic" card is you talking');
+    expect(prompt).toContain("rich in the topic's own vocabulary");
     expect(prompt).toContain('written to the learner as "you"');
     expect(prompt).toContain('Learner level: B2 (CEFR)');
     expect(prompt).toContain(LEVEL_BRIEF.B2);
@@ -263,6 +285,10 @@ describe('the translation prompts', () => {
     expect(speakingCardsSchemaFor(['dialogue', 'sentence']).safeParse({ cards: [dialogue, sentence] }).success).toBe(true);
     expect(speakingCardsSchemaFor(['dialogue', 'sentence']).safeParse({ cards: [sentence, dialogue] }).success).toBe(false);
     expect(speakingCardsSchemaFor(['dialogue']).safeParse({ cards: [dialogue, sentence] }).success).toBe(false);
+    const topic = { ...sentence, kind: 'topic', passage: ['أ', 'ب', 'ج'] };
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [topic] }).success).toBe(true);
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [{ ...topic, passage: ['أ'] }] }).success).toBe(false);
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [{ ...topic, passage: undefined }] }).success).toBe(false);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: '' }).success).toBe(false);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: 'جُمْلَةٌ' }).success).toBe(true);
   });
@@ -316,6 +342,19 @@ describe('marking a reply in a conversation', () => {
     });
     expect(prompt).toContain("the learner's reply in this conversation with الْبَائِعُ");
     expect(prompt).toContain('Them: كَيْفَ أُسَاعِدُكَ؟\nLearner: اِشْتَرَيْتُ سُتْرَةً.\nThem: مَا الْمُشْكِلَةُ؟');
+  });
+
+  it('gives the marker what was said before a topic card’s sentence', () => {
+    const prompt = buildTranslationGradingPrompt({
+      level: 'B1',
+      english: 'x',
+      reference: 'y',
+      answer: 'z',
+      passage: ['بَدَأْتُ بِتَرْبِيَةِ النَّحْلِ.', 'عِنْدِي خَلِيَّتَانِ.'],
+      feedbackLanguage: 'arabic',
+    });
+    expect(prompt).toContain('continues what the learner was saying');
+    expect(prompt).toContain('بَدَأْتُ بِتَرْبِيَةِ النَّحْلِ. عِنْدِي خَلِيَّتَانِ.');
   });
 
   it('sends a dialogue card’s conversation with the answer', async () => {

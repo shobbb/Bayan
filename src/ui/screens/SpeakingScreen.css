@@ -210,3 +210,19 @@
   line-height: 1.9;
   color: var(--ink);
 }
+
+/* A topic card's passage: what you have said so far, read straight through. */
+.speaking__passage {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.speaking__passage-text {
+  margin: 0;
+  font-family: var(--font-arabic);
+  font-size: 1.15rem;
+  line-height: 2;
+  color: var(--ink);
+}

@@ -28,15 +28,18 @@ export const LEVEL_BRIEF: Record<CefrLevel, string> = {
 };
 
 /** One sentence to translate, with a good translation kept back as a guide. */
-/** A card is a sentence said in a situation, or a reply in a conversation. */
-export type SpeakingCardKind = 'sentence' | 'dialogue';
+/**
+ * A card is a sentence said in a situation, a reply in a conversation, or the
+ * next sentence of what you are saying about a topic.
+ */
+export type SpeakingCardKind = 'sentence' | 'dialogue' | 'topic';
 
-/** How often a card is a conversation rather than a single sentence. */
-export const DIALOGUE_SHARE = 0.4;
+export const SPEAKING_CARD_KINDS: readonly SpeakingCardKind[] = ['sentence', 'dialogue', 'topic'];
 
-/** The kind of each card in a batch, drawn independently. */
+/** The kind of each card in a batch, drawn independently, each kind equally likely. */
 export function pickCardKinds(count: number, random: () => number = Math.random): SpeakingCardKind[] {
-  return Array.from({ length: count }, () => (random() < DIALOGUE_SHARE ? 'dialogue' : 'sentence'));
+  const n = SPEAKING_CARD_KINDS.length;
+  return Array.from({ length: count }, () => SPEAKING_CARD_KINDS[Math.min(n - 1, Math.floor(random() * n))]!);
 }
 
 export interface DialogueLine {
@@ -58,6 +61,11 @@ export interface TranslationExercise {
   scenario: string;
   /** Present on a dialogue card: the sentence is the learner's next line in it. */
   dialogue?: Dialogue;
+  /**
+   * Present on a topic card: what the learner has said so far about the topic,
+   * in Arabic, one sentence each. The sentence to translate comes next. Not editable.
+   */
+  passage?: string[];
   english: string;
   /** Fully vowelled. Shown after marking, never before. */
   reference: string;

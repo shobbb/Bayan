@@ -249,7 +249,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
           {/* This card's situation: swap it for another, or write your own. */}
           {scenarioDraft === null ? (
             <div className="speaking__scenario">
-              <p className="speaking__label">Scenario</p>
+              <p className="speaking__label">{exercise.passage ? 'Topic' : 'Scenario'}</p>
               <p className="speaking__scenario-text">
                 {replacing ? 'Thinking of a situation…' : exercise.scenario}
               </p>
@@ -276,7 +276,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
           ) : (
             <div className="speaking__scenario">
               <label className="speaking__label" htmlFor="speaking-scenario">
-                Scenario
+                {exercise.passage ? 'Topic' : 'Scenario'}
               </label>
               <textarea
                 id="speaking-scenario"
@@ -284,7 +284,11 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
                 rows={2}
                 value={scenarioDraft}
                 readOnly={replacing}
-                placeholder="Where you are, who you're talking to, and what's happening"
+                placeholder={
+                  exercise.passage
+                    ? "What you're talking about, and who you're telling"
+                    : "Where you are, who you're talking to, and what's happening"
+                }
                 onChange={(event) => setScenarioDraft(event.target.value)}
               />
               <div className="speaking__scenario-actions">
@@ -346,8 +350,22 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             </div>
           )}
 
+          {/* What you have said about the topic so far, as written: the sentence below follows on. */}
+          {exercise.passage && (
+            <div className="speaking__passage">
+              <p className="speaking__label">You&rsquo;ve said</p>
+              <p className="speaking__passage-text" dir="rtl" lang="ar">
+                {exercise.passage.join(' ')}
+              </p>
+            </div>
+          )}
+
           <p className="speaking__label">
-            {exercise.dialogue ? 'Your reply, in Arabic' : 'Say in Arabic'}
+            {exercise.dialogue
+              ? 'Your reply, in Arabic'
+              : exercise.passage
+                ? 'Your next sentence, in Arabic'
+                : 'Say in Arabic'}
           </p>
           <p className="speaking__english">{exercise.english}</p>
 

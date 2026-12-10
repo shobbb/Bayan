@@ -106,18 +106,25 @@ export type LlmGradeResponse = z.infer<typeof llmGradeResponseSchema>;
 /** Speaking cards: a life situation each, a sentence said in it, and its translation. */
 export const llmSpeakingCardSchema = z
   .object({
-    kind: z.enum(['sentence', 'dialogue']),
+    kind: z.enum(['sentence', 'dialogue', 'topic']),
     scenario: z.string().min(1),
     partner: z.string().min(1).optional(),
     dialogue: z
       .array(z.object({ speaker: z.enum(['you', 'them']), arabic: z.string().min(1) }))
       .optional(),
+    passage: z.array(z.string().min(1)).optional(),
     english: z.string().min(1),
     arabic: z.string().min(1),
   })
   .refine(
     (card) =>
-      card.kind === 'sentence' ||
+      card.kind !== 'topic' ||
+      (card.passage !== undefined && card.passage.length >= 3 && card.passage.length <= 6),
+    { message: 'A topic card needs 3 to 5 sentences of what was said so far' },
+  )
+  .refine(
+    (card) =>
+      card.kind !== 'dialogue' ||
       (card.partner !== undefined &&
         card.dialogue !== undefined &&
         card.dialogue.length >= 5 &&
@@ -130,7 +137,7 @@ export const llmSpeakingCardsSchema = z.object({ cards: z.array(llmSpeakingCardS
 export type LlmSpeakingCardsResponse = z.infer<typeof llmSpeakingCardsSchema>;
 
 /** The cards schema, held to the kinds asked for, in order, so a mismatch is retried. */
-export function speakingCardsSchemaFor(kinds: readonly ('sentence' | 'dialogue')[]) {
+export function speakingCardsSchemaFor(kinds: readonly ('sentence' | 'dialogue' | 'topic')[]) {
   return llmSpeakingCardsSchema.refine(
     (response) =>
       response.cards.length === kinds.length &&

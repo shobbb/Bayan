@@ -1,6 +1,7 @@
 /**
  * Reverse translation (Speaking): English sentences at a chosen level, some
- * on their own in a situation and some as the reply in an Arabic conversation,
+ * on their own in a situation, some as the reply in an Arabic conversation,
+ * and some as the next thing said about a topic,
  * and the marking of the learner's Arabic translations.
  *
  * Orchestration only. Hosted model only, as comprehension is: it writes and
@@ -90,6 +91,7 @@ function toCards(cards: LlmSpeakingCardsResponse['cards']): TranslationExercise[
           },
         }
       : {}),
+    ...(c.kind === 'topic' && c.passage ? { passage: c.passage.map((line) => line.trim()) } : {}),
     english: c.english.trim(),
     reference: c.arabic.trim(),
   }));
@@ -97,7 +99,7 @@ function toCards(cards: LlmSpeakingCardsResponse['cards']): TranslationExercise[
 
 /** The kind a card is, for replacing it with another of the same kind. */
 export function cardKind(card: TranslationExercise): SpeakingCardKind {
-  return card.dialogue ? 'dialogue' : 'sentence';
+  return card.dialogue ? 'dialogue' : card.passage ? 'topic' : 'sentence';
 }
 
 /**
@@ -163,6 +165,7 @@ export async function gradeTranslationAnswer(
       reference: exercise.reference,
       answer: answer.trim(),
       ...(exercise.dialogue ? { dialogue: exercise.dialogue } : {}),
+      ...(exercise.passage ? { passage: exercise.passage } : {}),
       feedbackLanguage: feedbackLanguage(level),
     },
     config.models.translation,
