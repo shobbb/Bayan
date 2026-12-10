@@ -4,6 +4,7 @@ import { describeFailure, type Failure } from '@/ui/failure';
 import {
   CEFR_LEVELS,
   feedbackLanguage,
+  nearlySame,
   type CefrLevel,
   type TranslationExercise,
   type TranslationVerdict,
@@ -202,10 +203,17 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
               <p dir="rtl" lang="ar" className="speaking__arabic">
                 {verdict.corrected}
               </p>
-              <p className="speaking__label">Another way to say it</p>
-              <p dir="rtl" lang="ar" className="speaking__arabic">
-                {exercise.reference}
-              </p>
+              {/* Only when it says it differently: the corrected sentence and
+                  the model translation are often the same words, and showing
+                  both doubled the text for nothing. */}
+              {!nearlySame(verdict.corrected, exercise.reference) && (
+                <>
+                  <p className="speaking__label">Another way to say it</p>
+                  <p dir="rtl" lang="ar" className="speaking__arabic">
+                    {exercise.reference}
+                  </p>
+                </>
+              )}
             </div>
           )}
 

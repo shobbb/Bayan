@@ -6,6 +6,8 @@
  * tracked vocabulary: the sentences are written for a level, not drawn from
  * a word list.
  */
+import { levenshtein } from '@/domain/drills/levenshtein';
+
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
 export type CefrLevel = (typeof CEFR_LEVELS)[number];
 
@@ -45,4 +47,32 @@ export interface TranslationVerdict {
  */
 export function feedbackLanguage(level: CefrLevel): 'english' | 'arabic' {
   return level === 'A1' || level === 'A2' ? 'english' : 'arabic';
+}
+
+/** Arabic reduced to its letters: no vowel marks, one alef, no punctuation. */
+function bareArabic(text: string): string {
+  return text
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/[^\u0621-\u064A\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Letters that may differ, as a share of the longer sentence, for two to count as one. */
+const NEARLY_SAME = 0.1;
+
+/**
+ * Whether two Arabic sentences are near enough the same to show only one —
+ * vowelling, hamza seats and punctuation aside, at most a tenth of the letters
+ * differ. A corrected sentence and the model translation often differ by one
+ * letter (لِأَنِّي, لِأَنَّنِي), and showing both reads as the same text twice.
+ */
+export function nearlySame(a: string, b: string): boolean {
+  const x = bareArabic(a);
+  const y = bareArabic(b);
+  const longest = Math.max(x.length, y.length);
+  if (longest === 0) return true;
+  return levenshtein(x, y) / longest <= NEARLY_SAME;
 }

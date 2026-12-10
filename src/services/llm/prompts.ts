@@ -368,8 +368,8 @@ export interface TranslationGradingPromptParams {
 export function buildTranslationGradingPrompt(params: TranslationGradingPromptParams): string {
   const feedback =
     params.feedbackLanguage === 'english'
-      ? '"feedback" is one to three short sentences in plain English, addressed to the learner. If it passes, confirm it and mention any small slip. If not, name each specific mistake and what it should be.'
-      : '"feedback" is one to three short sentences in simple Modern Standard Arabic, fully vowelled, addressed to the learner, in words a learner at this level can follow. If it passes, confirm it and mention any small slip. If not, name each specific mistake and what it should be.';
+      ? '"feedback" is ONE short sentence in plain English, at most about fifteen words, addressed to the learner: if it passes, a brief confirmation; if not, the single most important mistake and its fix. Do not list every mistake — "corrected" shows them all.'
+      : '"feedback" is ONE short sentence in simple Modern Standard Arabic, fully vowelled, at most about twelve words, addressed to the learner in words they can follow: if it passes, a brief confirmation; if not, the single most important mistake and its fix. Do not list every mistake — "corrected" shows them all.';
   return [
     BASE_TRANSLATION_GRADING_INSTRUCTIONS,
     feedback,

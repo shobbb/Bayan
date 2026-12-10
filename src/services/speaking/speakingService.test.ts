@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APP_CONFIG } from '@/config';
 import { buildTranslationGradingPrompt, buildTranslationSentencesPrompt } from '@/services/llm/prompts';
 import { llmTranslationGradeSchema, llmTranslationSentencesSchema } from '@/services/llm/schemas';
-import { feedbackLanguage, isCefrLevel, LEVEL_BRIEF } from '@/domain/speaking/types';
+import { feedbackLanguage, isCefrLevel, LEVEL_BRIEF, nearlySame } from '@/domain/speaking/types';
 
 const settings = vi.hoisted(() => new Map<string, unknown>());
 const llm = vi.hoisted(() => ({ sentences: vi.fn(), grade: vi.fn() }));
@@ -121,5 +121,34 @@ describe('the translation prompts', () => {
     expect(llmTranslationSentencesSchema.safeParse({ sentences: [] }).success).toBe(false);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: '' }).success).toBe(false);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: 'جُمْلَةٌ' }).success).toBe(true);
+  });
+});
+
+describe('nearlySame', () => {
+  // From a real marking: the corrected sentence and the model translation
+  // differed by one letter, vowelling and a full stop, and both were shown.
+  it('treats a one-letter, differently vowelled copy as the same sentence', () => {
+    expect(
+      nearlySame(
+        'سَأُسَافِرُ إِلَى مِصْرَ فِي الصَّيْفِ الْقَادِمِ لِأَنِّي أُرِيدُ أَنْ أَرَى الْأَهْرَام',
+        'سَأُسَافِرُ إِلَى مِصْرَ فِي الصَّيْفِ الْقَادِمِ لِأَنَّنِي أُرِيدُ أَنْ أَرَى الْأَهْرَامَ.',
+      ),
+    ).toBe(true);
+    expect(nearlySame('أُرِيدُ أَنْ أُسَافِرَ.', 'اريد ان اسافر')).toBe(true);
+  });
+
+  it('keeps a translation that says it another way', () => {
+    expect(nearlySame('أُرِيدُ أَنْ أُسَافِرَ إِلَى مِصْرَ', 'أَوَدُّ السَّفَرَ إِلَى مِصْرَ')).toBe(false);
+    expect(nearlySame('أُرِيدُ أَنْ أُسَافِرَ', 'أُرِيدُ أَنْ أَنَامَ')).toBe(false);
+  });
+});
+
+describe('the marking prompt’s feedback', () => {
+  it('asks for one short sentence, not a list of every mistake', () => {
+    for (const language of ['english', 'arabic'] as const) {
+      const prompt = buildTranslationGradingPrompt({ level: 'B1', english: 'x', reference: 'y', answer: 'z', feedbackLanguage: language });
+      expect(prompt).toContain('"feedback" is ONE short sentence');
+      expect(prompt).toContain('Do not list every mistake');
+    }
   });
 });
