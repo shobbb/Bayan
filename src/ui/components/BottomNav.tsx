@@ -40,15 +40,11 @@ const NAV_ITEMS: readonly NavItem[] = [
     path: 'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v3.5M9 20.5h6',
   },
   { id: 'stats', label: 'Stats', path: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
-  {
-    id: 'settings',
-    label: 'Settings',
-    path: 'M12 2.5v2.2M12 19.3v2.2M21.5 12h-2.2M4.7 12H2.5M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6M18.7 18.7l-1.6-1.6M6.9 6.9 5.3 5.3',
-  },
 ];
 
 /**
- * Bottom navigation across the six destinations.
+ * Bottom navigation across the five daily destinations. Settings is reached
+ * from the gear at the top right of each of them instead.
  *
  * Deliberately absent from reading and drilling. Those are the two screens
  * where the interface is supposed to disappear (§5.1), the reader already owns
@@ -76,10 +72,7 @@ export function BottomNav({ active, onNavigate }: BottomNavProps) {
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              {item.id === 'settings' && (
-                <circle cx="12" cy="12" r="3.2" stroke="currentColor" strokeWidth="1.6" />
-              )}
-            </svg>
+              </svg>
             <span className="bottom-nav__label">{item.label}</span>
           </button>
         );

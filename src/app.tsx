@@ -18,6 +18,7 @@ import {
 } from '@/domain/listening/types';
 import { ArticleMedia } from '@/ui/components/ArticleMedia';
 import { BottomNav, type NavTab } from '@/ui/components/BottomNav';
+import { SettingsButton } from '@/ui/components/SettingsButton';
 import {
   createRound,
   defineRoundWord,
@@ -609,9 +610,15 @@ function AppScreens({ startupNotice }: { startupNotice: string | null }) {
   );
 
   // The four destinations share the bar; reading and drilling do not (§5.1).
+  // Home carries its own gear in its header, beside sync; Settings needs none.
   const withNav = (tab: NavTab, view: ReactNode) => (
     <>
-      {screenFrame(view)}
+      {screenFrame(
+        <>
+          {view}
+          {tab !== 'home' && tab !== 'settings' && <SettingsButton onOpen={handleOpenSettings} />}
+        </>,
+      )}
       <BottomNav active={tab} onNavigate={handleNavigate} />
     </>
   );

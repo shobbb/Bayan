@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { GearIcon } from '@/ui/components/SettingsButton';
 import type { Failure } from '@/ui/failure';
 import type { StudySourceId } from '@/domain/drills/studySources';
 import type { Round, RoundType } from '@/domain/types';
@@ -116,6 +117,7 @@ export function HomeScreen({
     <div className="home-screen has-bottom-nav">
       <header className="home-screen__header">
         <h1 className="home-screen__title">Bayan</h1>
+        <span className="home-screen__header-actions">
         <button
           type="button"
           className={'home-screen__sync' + (busy === 'sync' ? ' home-screen__sync--busy' : '')}
@@ -138,6 +140,15 @@ export function HomeScreen({
             />
           </svg>
         </button>
+        <button
+          type="button"
+          className="home-screen__settings"
+          aria-label="Settings"
+          onClick={onOpenSettings}
+        >
+          <GearIcon />
+        </button>
+        </span>
       </header>
 
       {/* Cards due is the only figure that implies an action, so it carries the

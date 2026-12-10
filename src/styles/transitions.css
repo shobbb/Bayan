@@ -88,3 +88,11 @@
     animation: none;
   }
 }
+
+/* The page, as the box its corner controls (the settings gear) are placed in,
+   so they sit below the status-bar inset that #root pads, not under it.
+   Position only: no transform, which would become the containing block for
+   the fixed gloss panel and bottom bar. */
+.screen-transition {
+  position: relative;
+}

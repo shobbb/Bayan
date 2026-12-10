@@ -1,0 +1,31 @@
+/* Level with each destination's title: the screens share their top and side
+   padding (space-6, space-5), and a 44px target is centred on a 1.6rem title.
+   The negative offset lets the glyph sit at the page's edge, as Home's
+   header icons do, without shrinking the target (§5.9). */
+.settings-button {
+  position: absolute;
+  top: calc(var(--space-6) - 7px);
+  right: calc(var(--space-5) - var(--space-2));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.settings-button:active,
+.settings-button:hover {
+  color: var(--signal);
+}
+
+.settings-button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
