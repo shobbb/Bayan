@@ -53,6 +53,8 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const [grading, setGrading] = useState(false);
   const [verdict, setVerdict] = useState<TranslationVerdict | null>(null);
   const [gradeFailure, setGradeFailure] = useState<Failure | null>(null);
+  /** The learner asked to see the answer instead of checking theirs. */
+  const [revealed, setRevealed] = useState(false);
 
   // Shown sentences and situations, kept between visits, so each call is told
   // what to stay away from.
@@ -104,6 +106,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     setDraft('');
     setVerdict(null);
     setGradeFailure(null);
+    setRevealed(false);
     setScenarioDraft(null);
     setReplaceFailure(null);
   };
@@ -203,6 +206,8 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   };
 
   const passed = verdict?.pass === true;
+  // Done with this card: marked correct, or the answer was shown.
+  const settled = passed || revealed;
   const feedbackInArabic = level !== null && feedbackLanguage(level) === 'arabic';
 
   return (
@@ -329,7 +334,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             className="speaking__answer"
             rows={3}
             value={draft}
-            readOnly={passed || grading || replacing}
+            readOnly={settled || grading || replacing}
             placeholder="اكْتُبِ التَّرْجَمَةَ هُنَا"
             onChange={(event) => {
               setDraft(event.target.value);
@@ -371,6 +376,15 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             </div>
           )}
 
+          {revealed && !verdict && (
+            <div className="speaking__verdict" role="status">
+              <p className="speaking__label">Answer</p>
+              <p dir="rtl" lang="ar" className="speaking__arabic">
+                {exercise.reference}
+              </p>
+            </div>
+          )}
+
           {gradeFailure && !grading && (
             <p className="speaking__failure" role="status">
               {gradeFailure.message}
@@ -389,7 +403,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             </p>
           )}
 
-          {!passed && (
+          {!settled && (
             <button
               type="button"
               className="btn btn--primary btn--block speaking__action"
@@ -400,17 +414,25 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
               {grading ? 'Checking…' : verdict ? 'Check again' : 'Check translation'}
             </button>
           )}
-          {(verdict || !grading) && (
+          {verdict || revealed ? (
             <button
               type="button"
-              className={
-                'btn btn--block speaking__action ' + (verdict ? 'btn--secondary' : 'btn--text')
-              }
+              className="btn btn--secondary btn--block speaking__action"
               disabled={grading}
               onClick={next}
             >
-              {verdict ? 'Next sentence' : 'Skip this sentence'}
+              Next sentence
             </button>
+          ) : (
+            !grading && (
+              <button
+                type="button"
+                className="btn btn--text btn--block speaking__action"
+                onClick={() => setRevealed(true)}
+              >
+                See answer
+              </button>
+            )
           )}
         </section>
       ) : loadFailure ? (
