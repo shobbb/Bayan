@@ -10,14 +10,14 @@ import {
   type TranslationVerdict,
 } from '@/domain/speaking/types';
 import {
-  exerciseForScenario,
   gradeTranslationAnswer,
+  inventScenario,
+  loadCurrentScenario,
+  loadScenarioHistory,
   loadSpeakingLevel,
-  loadSpeakingRecent,
-  nextTranslationExercises,
-  rememberShown,
   saveSpeakingLevel,
-  type SpeakingRecent,
+  sentencesForScenario,
+  adoptScenario,
 } from '@/services/speaking/speakingService';
 import './SpeakingScreen.css';
 
@@ -29,49 +29,64 @@ export interface SpeakingScreenProps {
 const PREFETCH_AT = 2;
 
 /**
- * Reverse translation: an English sentence at the chosen level, the reader's
- * Arabic, and a marking. Typed, or spoken with the keyboard's dictation — the
- * point is producing Arabic, which nothing else in the app asks for.
+ * Reverse translation in one life situation at a time: a scenario at the top,
+ * which the learner can refresh or rewrite, and the things they would say in
+ * it, one at a time, to put into Arabic and have marked. Typed, or spoken with
+ * the keyboard's dictation.
+ *
+ * Nothing is asked of the model until Start: every call is on the reader's
+ * key, and opening a tab is not asking for one.
  */
 export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const config = useConfig();
   const [level, setLevel] = useState<CefrLevel | null>(null);
-  // Nothing is asked of the model until the reader presses Start: each batch
-  // is a paid call on their key, and opening a tab is not asking for one.
+  const [scenario, setScenario] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   const [queue, setQueue] = useState<TranslationExercise[]>([]);
   const [index, setIndex] = useState(0);
-  const [loading, setLoading] = useState(false);
+  /** What the model is doing now: inventing a scenario, or writing sentences. */
+  const [working, setWorking] = useState<'scenario' | 'sentences' | null>(null);
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
+  const [scenarioDraft, setScenarioDraft] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [grading, setGrading] = useState(false);
   const [verdict, setVerdict] = useState<TranslationVerdict | null>(null);
   const [gradeFailure, setGradeFailure] = useState<Failure | null>(null);
-  // Editing the current scenario: the text being written, and the call that
-  // turns it into a sentence.
-  const [scenarioDraft, setScenarioDraft] = useState<string | null>(null);
-  const [rewriting, setRewriting] = useState(false);
-  const [rewriteFailure, setRewriteFailure] = useState<Failure | null>(null);
 
-  // Shown sentences and scenarios, kept between visits, so each batch is told
-  // what to stay away from rather than starting over every session.
-  const recent = useRef<SpeakingRecent>({ sentences: [], scenarios: [] });
-  // Bumped on every level change, so a batch asked for at the old level is
-  // dropped when it lands rather than mixed into the new one.
+  const history = useRef<string[]>([]);
+  // Sentences already given in the current scenario, so a later batch in it
+  // does not repeat them. Cleared when the scenario changes.
+  const given = useRef<string[]>([]);
+  // Bumped whenever the scenario or level changes, so a call made for the old
+  // one is dropped when it lands rather than mixed into the new.
   const generation = useRef(0);
   const fetching = useRef(false);
 
-  const fetchBatch = useCallback(
-    (forLevel: CefrLevel) => {
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([loadSpeakingLevel(), loadCurrentScenario(), loadScenarioHistory()]).then(
+      ([storedLevel, storedScenario, storedHistory]) => {
+        if (cancelled) return;
+        setLevel(storedLevel);
+        setScenario(storedScenario);
+        history.current = storedHistory;
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const fetchSentences = useCallback(
+    (forLevel: CefrLevel, forScenario: string) => {
       if (fetching.current) return;
       fetching.current = true;
       const ticket = generation.current;
-      setLoading(true);
+      setWorking('sentences');
       setLoadFailure(null);
-      nextTranslationExercises(forLevel, recent.current, config)
+      sentencesForScenario(forLevel, forScenario, given.current, config)
         .then((batch) => {
-          if (ticket !== generation.current) return;
-          setQueue((current) => [...current, ...batch]);
+          if (ticket === generation.current) setQueue((current) => [...current, ...batch]);
         })
         .catch((error: unknown) => {
           if (ticket === generation.current) setLoadFailure(describeFailure(error));
@@ -79,63 +94,113 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
         .finally(() => {
           if (ticket === generation.current) {
             fetching.current = false;
-            setLoading(false);
+            setWorking(null);
           }
         });
     },
     [config],
   );
 
-  // The remembered level and history. Sentences wait for Start.
-  useEffect(() => {
-    let cancelled = false;
-    void loadSpeakingRecent().then((stored) => {
-      if (!cancelled) recent.current = stored;
-    });
-    void loadSpeakingLevel().then((stored) => {
-      if (!cancelled) setLevel(stored);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const exercise = queue[index] ?? null;
-
-  // Keep a batch ahead, so the next sentence is ready when this one is done.
-  useEffect(() => {
-    if (started && level && !loadFailure && queue.length - index <= PREFETCH_AT) fetchBatch(level);
-  }, [started, level, queue.length, index, loadFailure, fetchBatch]);
-
-  // Remembered as shown, so a later batch steers clear of it.
-  useEffect(() => {
-    if (!exercise) return;
-    void rememberShown(recent.current, exercise).then((next) => {
-      recent.current = next;
-    });
-  }, [exercise]);
-
-  const chooseLevel = (next: CefrLevel) => {
-    if (next === level) return;
-    generation.current += 1;
-    fetching.current = false;
-    setLevel(next);
-    setQueue([]);
-    setIndex(0);
+  const resetAnswer = () => {
     setDraft('');
     setVerdict(null);
     setGradeFailure(null);
-    void saveSpeakingLevel(next).catch(() => undefined);
-    // Mid-practice, a new level is a request to carry on at it; before Start,
-    // it only chooses where Start will begin.
-    if (started) fetchBatch(next);
+  };
+
+  /** Everything below the scenario starts over: a new scenario or level. */
+  const startOver = () => {
+    generation.current += 1;
+    fetching.current = false;
+    given.current = [];
+    setQueue([]);
+    setIndex(0);
+    setLoadFailure(null);
+    setWorking(null);
+    resetAnswer();
+  };
+
+  /** Makes this the scenario, remembers it, and asks for its first sentences. */
+  const switchTo = (next: string, forLevel: CefrLevel) => {
+    startOver();
+    setScenario(next);
+    setScenarioDraft(null);
+    void adoptScenario(next, history.current).then((updated) => {
+      history.current = updated;
+    });
+    fetchSentences(forLevel, next);
+  };
+
+  /** A scenario from the model, then its sentences: the two steps of a refresh. */
+  const inventAndStart = (forLevel: CefrLevel) => {
+    startOver();
+    const ticket = generation.current;
+    setWorking('scenario');
+    inventScenario(history.current, config)
+      .then((invented) => {
+        if (ticket === generation.current) switchTo(invented, forLevel);
+      })
+      .catch((error: unknown) => {
+        if (ticket === generation.current) {
+          setLoadFailure(describeFailure(error));
+          setWorking(null);
+        }
+      });
   };
 
   const start = () => {
     if (!level) return;
     setStarted(true);
-    fetchBatch(level);
+    if (scenario) switchTo(scenario, level);
+    else inventAndStart(level);
   };
+
+  const refresh = () => {
+    if (!level || working === 'scenario') return;
+    setStarted(true);
+    inventAndStart(level);
+  };
+
+  const useEdited = () => {
+    const next = scenarioDraft?.trim();
+    if (!level || !next) return;
+    setStarted(true);
+    switchTo(next, level);
+  };
+
+  const chooseLevel = (next: CefrLevel) => {
+    if (next === level) return;
+    setLevel(next);
+    void saveSpeakingLevel(next).catch(() => undefined);
+    // Mid-practice, the same scenario carries on at the new level; before
+    // Start, this only chooses where Start begins.
+    if (started && scenario) {
+      startOver();
+      fetchSentences(next, scenario);
+    }
+  };
+
+  const exercise = queue[index] ?? null;
+
+  // Keep a batch ahead, so the next sentence is ready when this one is done.
+  useEffect(() => {
+    if (
+      started &&
+      level &&
+      scenario &&
+      !loadFailure &&
+      working === null &&
+      queue.length - index <= PREFETCH_AT
+    ) {
+      fetchSentences(level, scenario);
+    }
+  }, [started, level, scenario, queue.length, index, loadFailure, working, fetchSentences]);
+
+  // Given in this scenario: a later batch in it steers clear.
+  useEffect(() => {
+    if (exercise && !given.current.includes(exercise.english)) {
+      given.current = [...given.current, exercise.english];
+    }
+  }, [exercise]);
 
   const submit = () => {
     if (!level || !exercise || draft.trim() === '' || grading) return;
@@ -147,33 +212,9 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
       .finally(() => setGrading(false));
   };
 
-  const resetAnswer = () => {
-    setDraft('');
-    setVerdict(null);
-    setGradeFailure(null);
-    setScenarioDraft(null);
-    setRewriteFailure(null);
-  };
-
   const next = () => {
     setIndex((i) => i + 1);
     resetAnswer();
-  };
-
-  // A new sentence for the scenario as the reader wrote it, in place of this one.
-  const rewrite = () => {
-    const scenario = scenarioDraft?.trim();
-    if (!level || !scenario || rewriting) return;
-    const at = index;
-    setRewriting(true);
-    setRewriteFailure(null);
-    exerciseForScenario(level, scenario, recent.current, config)
-      .then((fresh) => {
-        setQueue((current) => current.map((item, i) => (i === at ? fresh : item)));
-        resetAnswer();
-      })
-      .catch((error: unknown) => setRewriteFailure(describeFailure(error)))
-      .finally(() => setRewriting(false));
   };
 
   const passed = verdict?.pass === true;
@@ -183,8 +224,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     <div className="speaking has-bottom-nav">
       <h1 className="speaking__title">Speaking</h1>
       <p className="speaking__note">
-        Translate each sentence into Arabic. Type it, or tap the keyboard&rsquo;s microphone and
-        say it.
+        Say it in Arabic. Type, or tap the keyboard&rsquo;s microphone and speak.
       </p>
 
       <div className="chip-rail" role="group" aria-label="Level">
@@ -201,65 +241,80 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
         ))}
       </div>
 
-      {exercise ? (
-        <section className="speaking__exercise">
-          {scenarioDraft === null ? (
-            <div className="speaking__scenario">
-              <p className="speaking__scenario-text">{exercise.scenario}</p>
-              <button
-                type="button"
-                className="btn btn--text btn--inline speaking__scenario-edit"
-                disabled={grading}
-                onClick={() => setScenarioDraft(exercise.scenario)}
-              >
-                Edit
-              </button>
-            </div>
-          ) : (
-            <div className="speaking__scenario-editor">
-              <label className="speaking__label" htmlFor="speaking-scenario">
-                Scenario
-              </label>
-              <textarea
-                id="speaking-scenario"
-                className="speaking__scenario-input"
-                rows={2}
-                value={scenarioDraft}
-                placeholder="Who is speaking, where, and to whom"
-                readOnly={rewriting}
-                onChange={(event) => setScenarioDraft(event.target.value)}
-              />
-              <div className="speaking__scenario-actions">
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--small"
-                  disabled={rewriting || scenarioDraft.trim() === ''}
-                  aria-busy={rewriting}
-                  onClick={rewrite}
-                >
-                  {rewriting ? 'Writing…' : 'New sentence for this'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--text btn--small"
-                  disabled={rewriting}
-                  onClick={() => {
-                    setScenarioDraft(null);
-                    setRewriteFailure(null);
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-              {rewriteFailure && (
-                <p className="speaking__failure" role="status">
-                  {rewriteFailure.message}
-                </p>
-              )}
-            </div>
-          )}
+      {/* The situation every sentence below comes from. */}
+      {scenarioDraft === null ? (
+        <div className="speaking__scenario">
+          <p className="speaking__label">Scenario</p>
+          <p className="speaking__scenario-text">
+            {working === 'scenario'
+              ? 'Thinking of a situation…'
+              : (scenario ?? 'Press Start for a situation, or write your own.')}
+          </p>
+          <div className="speaking__scenario-actions">
+            <button
+              type="button"
+              className="btn btn--text btn--small"
+              disabled={working === 'scenario' || level === null}
+              onClick={refresh}
+              aria-label="New scenario"
+            >
+              ↻ New
+            </button>
+            <button
+              type="button"
+              className="btn btn--text btn--small"
+              disabled={working === 'scenario'}
+              onClick={() => setScenarioDraft(scenario ?? '')}
+            >
+              Edit
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="speaking__scenario">
+          <label className="speaking__label" htmlFor="speaking-scenario">
+            Scenario
+          </label>
+          <textarea
+            id="speaking-scenario"
+            className="speaking__scenario-input"
+            rows={2}
+            value={scenarioDraft}
+            placeholder="Where you are, who you're talking to, and what's happening"
+            onChange={(event) => setScenarioDraft(event.target.value)}
+          />
+          <div className="speaking__scenario-actions">
+            <button
+              type="button"
+              className="btn btn--secondary btn--small"
+              disabled={scenarioDraft.trim() === '' || level === null}
+              onClick={useEdited}
+            >
+              Use this scenario
+            </button>
+            <button
+              type="button"
+              className="btn btn--text btn--small"
+              onClick={() => setScenarioDraft(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
-          <p className="speaking__label">Translate into Arabic</p>
+      {!started ? (
+        <button
+          type="button"
+          className="btn btn--primary btn--block speaking__action"
+          disabled={level === null}
+          onClick={start}
+        >
+          Start at {level ?? '…'}
+        </button>
+      ) : exercise ? (
+        <section className="speaking__exercise">
+          <p className="speaking__label">Say in Arabic</p>
           <p className="speaking__english">{exercise.english}</p>
 
           <textarea
@@ -278,7 +333,10 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
 
           {verdict && (
             <div
-              className={'speaking__verdict' + (verdict.pass ? ' speaking__verdict--pass' : ' speaking__verdict--retry')}
+              className={
+                'speaking__verdict' +
+                (verdict.pass ? ' speaking__verdict--pass' : ' speaking__verdict--retry')
+              }
               role="status"
             >
               <p className="speaking__verdict-label">{verdict.pass ? 'Correct' : 'Not yet'}</p>
@@ -313,7 +371,11 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
               {gradeFailure.settingsWillHelp && (
                 <>
                   {' '}
-                  <button type="button" className="btn btn--text btn--inline" onClick={onOpenSettings}>
+                  <button
+                    type="button"
+                    className="btn btn--text btn--inline"
+                    onClick={onOpenSettings}
+                  >
                     Open Settings
                   </button>
                 </>
@@ -335,7 +397,9 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
           {(verdict || !grading) && (
             <button
               type="button"
-              className={'btn btn--block speaking__action ' + (verdict ? 'btn--secondary' : 'btn--text')}
+              className={
+                'btn btn--block speaking__action ' + (verdict ? 'btn--secondary' : 'btn--text')
+              }
               disabled={grading}
               onClick={next}
             >
@@ -351,25 +415,22 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
               Open Settings
             </button>
           ) : (
-            level && (
-              <button type="button" className="btn btn--text btn--inline" onClick={() => fetchBatch(level)}>
-                Try again
-              </button>
-            )
+            <button
+              type="button"
+              className="btn btn--text btn--inline"
+              onClick={() => {
+                setLoadFailure(null);
+                if (level && scenario) fetchSentences(level, scenario);
+                else if (level) inventAndStart(level);
+              }}
+            >
+              Try again
+            </button>
           )}
         </p>
-      ) : !started ? (
-        <button
-          type="button"
-          className="btn btn--primary btn--block speaking__action"
-          disabled={level === null}
-          onClick={start}
-        >
-          Start at {level ?? '…'}
-        </button>
       ) : (
         <p className="speaking__note" role="status">
-          {loading ? 'Writing sentences…' : ''}
+          {working === 'scenario' ? '' : 'Writing sentences…'}
         </p>
       )}
     </div>

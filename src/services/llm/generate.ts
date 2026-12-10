@@ -13,6 +13,7 @@ import {
   llmGlossesResponseSchema,
   llmRoundResponseSchema,
   llmSentencesResponseSchema,
+  llmScenarioSchema,
   llmTranslationGradeSchema,
   llmTranslationSentencesSchema,
   type LlmComprehensionResponse,
@@ -20,6 +21,7 @@ import {
   type LlmGlossesResponse,
   type LlmRoundResponse,
   type LlmSentencesResponse,
+  type LlmScenarioResponse,
   type LlmTranslationGradeResponse,
   type LlmTranslationSentencesResponse,
 } from './schemas';
@@ -30,6 +32,7 @@ import {
   buildGlossPrompt,
   buildRoundGenerationPrompt,
   buildSentenceGenerationPrompt,
+  buildScenarioPrompt,
   buildTranslationGradingPrompt,
   buildTranslationSentencesPrompt,
   type ComprehensionPromptParams,
@@ -37,6 +40,7 @@ import {
   type GlossPromptParams,
   type RoundPromptParams,
   type SentencePromptParams,
+  type ScenarioPromptParams,
   type TranslationGradingPromptParams,
   type TranslationSentencesPromptParams,
 } from './prompts';
@@ -247,6 +251,18 @@ export async function gradeFreeResponse(
 ): Promise<LlmGradeResponse> {
   const prompt = buildGradingPrompt(params);
   return generateAndValidate(client, route, apiKey, prompt, llmGradeResponseSchema, maxRetries);
+}
+
+/** One invented life situation for Speaking. */
+export async function generateScenario(
+  params: ScenarioPromptParams,
+  route: ModelRoute,
+  apiKey: string,
+  maxRetries: number,
+  client: LlmClient = anthropicClient,
+): Promise<LlmScenarioResponse> {
+  const prompt = buildScenarioPrompt(params);
+  return generateAndValidate(client, route, apiKey, prompt, llmScenarioSchema, maxRetries);
 }
 
 /** A batch of English sentences to translate, at one level, each with a model translation. */

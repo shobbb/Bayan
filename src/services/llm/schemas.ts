@@ -103,16 +103,14 @@ export const llmGradeResponseSchema = z.object({
 
 export type LlmGradeResponse = z.infer<typeof llmGradeResponseSchema>;
 
+/** One invented life situation for Speaking, which its sentences come from. */
+export const llmScenarioSchema = z.object({ scenario: z.string().min(1) });
+export type LlmScenarioResponse = z.infer<typeof llmScenarioSchema>;
+
 /** Sentences to translate into Arabic, each with a model translation (Speaking). */
 export const llmTranslationSentencesSchema = z.object({
   sentences: z
-    .array(
-      z.object({
-        scenario: z.string().min(1),
-        english: z.string().min(1),
-        arabic: z.string().min(1),
-      }),
-    )
+    .array(z.object({ english: z.string().min(1), arabic: z.string().min(1) }))
     .min(1),
 });
 export type LlmTranslationSentencesResponse = z.infer<typeof llmTranslationSentencesSchema>;

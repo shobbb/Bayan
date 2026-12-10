@@ -126,35 +126,24 @@
   color: var(--ink-muted);
 }
 
-/* Where the sentence comes from: context, so quieter than the sentence. */
+/* The situation every sentence comes from: the session's setting, above the
+   sentence it frames, quieter than the sentence itself. */
 .speaking__scenario {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
   border-radius: var(--radius);
   background: var(--surface);
 }
 
 .speaking__scenario-text {
-  flex: 1;
   margin: 0;
   font-family: var(--font-english);
   font-size: var(--text-ui-label-size);
-  font-style: italic;
   line-height: 1.45;
-  color: var(--ink-muted);
-}
-
-.speaking__scenario-edit {
-  flex: none;
-  font-size: var(--text-data-size);
-}
-
-.speaking__scenario-editor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  color: var(--ink);
 }
 
 .speaking__scenario-input {
@@ -179,4 +168,5 @@
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  margin-inline-start: calc(-1 * var(--space-2));
 }

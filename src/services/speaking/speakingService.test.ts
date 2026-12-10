@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APP_CONFIG } from '@/config';
-import { buildTranslationGradingPrompt, buildTranslationSentencesPrompt } from '@/services/llm/prompts';
+import {
+  buildScenarioPrompt,
+  buildTranslationGradingPrompt,
+  buildTranslationSentencesPrompt,
+} from '@/services/llm/prompts';
 import { llmTranslationGradeSchema, llmTranslationSentencesSchema } from '@/services/llm/schemas';
 import { feedbackLanguage, isCefrLevel, LEVEL_BRIEF, nearlySame } from '@/domain/speaking/types';
 
 const settings = vi.hoisted(() => new Map<string, unknown>());
-const llm = vi.hoisted(() => ({ sentences: vi.fn(), grade: vi.fn() }));
+const llm = vi.hoisted(() => ({ scenario: vi.fn(), sentences: vi.fn(), grade: vi.fn() }));
 
 vi.mock('@/data/settingsRepository', () => ({
   getSetting: vi.fn(async (key: string) => settings.get(key) ?? null),
@@ -13,6 +17,7 @@ vi.mock('@/data/settingsRepository', () => ({
 }));
 vi.mock('@/services/platform/storage', () => ({ getApiKey: vi.fn(async () => 'sk-test') }));
 vi.mock('@/services/llm/generate', () => ({
+  generateScenario: llm.scenario,
   generateTranslationSentences: llm.sentences,
   gradeTranslation: llm.grade,
 }));
@@ -21,6 +26,7 @@ const service = await import('./speakingService');
 
 beforeEach(() => {
   settings.clear();
+  llm.scenario.mockReset();
   llm.sentences.mockReset();
   llm.grade.mockReset();
 });
@@ -49,76 +55,64 @@ describe('the level', () => {
   });
 });
 
-describe('nextTranslationExercises', () => {
-  it('asks for invented scenarios at the level, steering away from recent ones, with a fresh seed', async () => {
+describe('inventScenario', () => {
+  it('asks for a new situation away from the recent ones, with a fresh seed', async () => {
+    llm.scenario.mockResolvedValue({ scenario: ' Your first day at a new job, in the break room. ' });
+
+    const scenario = await service.inventScenario(['Visiting your grandparents for Eid'], DEFAULT_APP_CONFIG, () => 0.25);
+
+    expect(llm.scenario.mock.calls[0]?.[0]).toEqual({ avoid: ['Visiting your grandparents for Eid'], seed: 250000 });
+    expect(llm.scenario.mock.calls[0]?.[1]).toBe(DEFAULT_APP_CONFIG.models.translation);
+    expect(scenario).toBe('Your first day at a new job, in the break room.');
+  });
+});
+
+describe('sentencesForScenario', () => {
+  it('asks for a batch in the scenario at the level, avoiding what it already gave', async () => {
     llm.sentences.mockResolvedValue({
       sentences: [
-        { scenario: ' a baker in Fez at dawn ', english: ' The first bread is ready. ', arabic: 'الْخُبْزُ الْأَوَّلُ جَاهِزٌ.' },
-        { scenario: 'a pilot to passengers', english: 'We went to the market.', arabic: 'ذَهَبْنَا إِلَى السُّوقِ.' },
+        { english: ' Where do you keep the coffee? ', arabic: 'أَيْنَ تَضَعُونَ الْقَهْوَةَ؟' },
+        { english: 'Nice to meet you.', arabic: 'تَشَرَّفْتُ بِمَعْرِفَتِكَ.' },
       ],
     });
-    const recent = { sentences: ['We went to the market.'], scenarios: ['a shopper at a market'] };
 
-    const batch = await service.nextTranslationExercises('A2', recent, DEFAULT_APP_CONFIG, () => 0.5);
+    const batch = await service.sentencesForScenario('A2', 'Your first day at a new job', ['Nice to meet you.'], DEFAULT_APP_CONFIG);
 
-    const [params, route] = llm.sentences.mock.calls[0] as [Record<string, unknown>, unknown];
-    expect(params).toMatchObject({
+    expect(llm.sentences.mock.calls[0]?.[0]).toEqual({
+      scenario: 'Your first day at a new job',
       level: 'A2',
       levelBrief: LEVEL_BRIEF.A2,
       count: 5,
-      avoid: ['We went to the market.'],
-      avoidScenarios: ['a shopper at a market'],
-      seed: 500000,
+      avoid: ['Nice to meet you.'],
     });
-    expect(params.scenarios).toBeUndefined(); // the model invents them
-    expect(route).toBe(DEFAULT_APP_CONFIG.models.translation);
     // Trimmed, and a sentence the model repeated anyway is dropped.
-    expect(batch).toEqual([
-      { scenario: 'a baker in Fez at dawn', english: 'The first bread is ready.', reference: 'الْخُبْزُ الْأَوَّلُ جَاهِزٌ.' },
-    ]);
+    expect(batch).toEqual([{ english: 'Where do you keep the coffee?', reference: 'أَيْنَ تَضَعُونَ الْقَهْوَةَ؟' }]);
   });
 });
 
-describe('exerciseForScenario', () => {
-  it('writes one sentence for the learner’s scenario, keeping their wording', async () => {
-    llm.sentences.mockResolvedValue({
-      sentences: [{ scenario: 'A tired nurse at night', english: 'Please rest now.', arabic: 'اِسْتَرِحْ الْآنَ.' }],
-    });
+describe('the scenario and its history', () => {
+  // Kept between visits: reopening the tab shows the scenario that was in use,
+  // with no call, and an invented scenario never comes back as a new one.
+  it('remembers the current scenario and every one used, newest last', async () => {
+    expect(await service.loadCurrentScenario()).toBeNull();
+    expect(await service.loadScenarioHistory()).toEqual([]);
 
-    const exercise = await service.exerciseForScenario(
-      'B1',
-      ' a tired nurse at night ',
-      { sentences: [], scenarios: [] },
-      DEFAULT_APP_CONFIG,
-    );
+    let history = await service.adoptScenario('a', []);
+    history = await service.adoptScenario('b', history);
+    history = await service.adoptScenario('a', history);
 
-    expect(llm.sentences.mock.calls[0]?.[0]).toMatchObject({ count: 1, scenarios: ['a tired nurse at night'] });
-    expect(exercise).toEqual({ scenario: 'a tired nurse at night', english: 'Please rest now.', reference: 'اِسْتَرِحْ الْآنَ.' });
-  });
-});
-
-describe('the history', () => {
-  // Kept between visits: forgetting it on leaving the tab is what made a new
-  // session start over on the same few sentences.
-  it('is stored as shown, newest last, without duplicates, and comes back next visit', async () => {
-    let recent = await service.loadSpeakingRecent();
-    expect(recent).toEqual({ sentences: [], scenarios: [] });
-
-    recent = await service.rememberShown(recent, { scenario: 's1', english: 'e1', reference: 'r' });
-    recent = await service.rememberShown(recent, { scenario: 's2', english: 'e2', reference: 'r' });
-    recent = await service.rememberShown(recent, { scenario: 's1', english: 'e1', reference: 'r' });
-
-    expect(recent).toEqual({ sentences: ['e2', 'e1'], scenarios: ['s2', 's1'] });
-    expect(await service.loadSpeakingRecent()).toEqual(recent);
+    expect(history).toEqual(['b', 'a']);
+    expect(await service.loadCurrentScenario()).toBe('a');
+    expect(await service.loadScenarioHistory()).toEqual(['b', 'a']);
   });
 
   it('keeps only the most recent', async () => {
-    let recent = await service.loadSpeakingRecent();
-    for (let i = 0; i < service.RECENT_LIMIT + 5; i++) {
-      recent = await service.rememberShown(recent, { scenario: `s${i}`, english: `e${i}`, reference: 'r' });
+    let history: string[] = [];
+    for (let i = 0; i < service.SCENARIO_HISTORY_LIMIT + 5; i++) {
+      history = await service.adoptScenario(`s${i}`, history);
     }
-    expect(recent.sentences).toHaveLength(service.RECENT_LIMIT);
-    expect(recent.sentences.at(-1)).toBe(`e${service.RECENT_LIMIT + 4}`);
+    expect(history).toHaveLength(service.SCENARIO_HISTORY_LIMIT);
+    expect(history.at(-1)).toBe(`s${service.SCENARIO_HISTORY_LIMIT + 4}`);
   });
 });
 
@@ -128,7 +122,7 @@ describe('gradeTranslationAnswer', () => {
 
     const verdict = await service.gradeTranslationAnswer(
       'B1',
-      { scenario: 'a café', english: 'I drink tea.', reference: 'أَشْرَبُ الشَّايَ.' },
+      { english: 'I drink tea.', reference: 'أَشْرَبُ الشَّايَ.' },
       '  اشرب شاي  ',
       DEFAULT_APP_CONFIG,
     );
@@ -145,38 +139,31 @@ describe('gradeTranslationAnswer', () => {
 });
 
 describe('the translation prompts', () => {
-  it('has the model invent varied scenarios at the level, away from recent ones', () => {
+  it('asks for one spoken life situation, away from recent ones', () => {
+    const prompt = buildScenarioPrompt({ avoid: ['Visiting your grandparents for Eid'], seed: 42 });
+
+    expect(prompt).toContain('Invent one everyday life situation');
+    expect(prompt).toContain('written to the learner as "you"');
+    expect(prompt).toContain('- Visiting your grandparents for Eid');
+    expect(prompt).toContain('Variety seed: 42');
+    expect(prompt).toContain('{ "scenario": string }');
+  });
+
+  it('asks for things the learner would say in the scenario, at the level', () => {
     const prompt = buildTranslationSentencesPrompt({
+      scenario: 'Your first day at a new job',
       level: 'B2',
       levelBrief: LEVEL_BRIEF.B2,
       count: 5,
-      avoid: ['It rained.'],
-      avoidScenarios: ['a farmer in the rain'],
-      seed: 42,
+      avoid: ['Nice to meet you.'],
     });
 
-    expect(prompt).toContain('Learner level: B2 (CEFR)');
+    expect(prompt).toContain('The situation: Your first day at a new job');
+    expect(prompt).toContain('in the first person, as the conversation unfolds');
+    expect(prompt).toContain('Write 5 sentences. Pitch every one at B2 (CEFR)');
     expect(prompt).toContain(LEVEL_BRIEF.B2);
-    expect(prompt).toContain('Invent the scenarios yourself');
-    expect(prompt).toContain('Write 5 sentences, one per scenario.');
-    expect(prompt).toContain('- a farmer in the rain');
-    expect(prompt).toContain('- It rained.');
-    expect(prompt).toContain('Variety seed: 42');
-    expect(prompt).toContain('"scenario": string');
-  });
-
-  it('writes for the learner’s scenario as given, without inventing one', () => {
-    const prompt = buildTranslationSentencesPrompt({
-      level: 'A1',
-      levelBrief: LEVEL_BRIEF.A1,
-      count: 1,
-      avoid: [],
-      scenarios: ['a child at the zoo'],
-    });
-
-    expect(prompt).toContain('Write one sentence for each of these scenarios');
-    expect(prompt).toContain('- a child at the zoo');
-    expect(prompt).not.toContain('Invent the scenarios yourself');
+    expect(prompt).toContain('- Nice to meet you.');
+    expect(prompt).toContain('fully vowelled');
   });
 
   it('marks meaning and grammar, not vowel marks, and asks for the learner’s sentence corrected', () => {
@@ -199,7 +186,7 @@ describe('the translation prompts', () => {
     expect(llmTranslationSentencesSchema.safeParse({ sentences: [] }).success).toBe(false);
     expect(
       llmTranslationSentencesSchema.safeParse({ sentences: [{ english: 'a', arabic: 'ب' }] }).success,
-    ).toBe(false); // every sentence names its scenario
+    ).toBe(true);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: '' }).success).toBe(false);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: 'جُمْلَةٌ' }).success).toBe(true);
   });
