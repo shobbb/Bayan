@@ -33,6 +33,9 @@ const PREFETCH_AT = 2;
 export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const config = useConfig();
   const [level, setLevel] = useState<CefrLevel | null>(null);
+  // Nothing is asked of the model until the reader presses Start: each batch
+  // is a paid call on their key, and opening a tab is not asking for one.
+  const [started, setStarted] = useState(false);
   const [queue, setQueue] = useState<TranslationExercise[]>([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -73,25 +76,23 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     [config],
   );
 
-  // The remembered level, then the first batch for it.
+  // The remembered level. Sentences wait for Start.
   useEffect(() => {
     let cancelled = false;
     void loadSpeakingLevel().then((stored) => {
-      if (cancelled) return;
-      setLevel(stored);
-      fetchBatch(stored);
+      if (!cancelled) setLevel(stored);
     });
     return () => {
       cancelled = true;
     };
-  }, [fetchBatch]);
+  }, []);
 
   const exercise = queue[index] ?? null;
 
   // Keep a batch ahead, so the next sentence is ready when this one is done.
   useEffect(() => {
-    if (level && !loadFailure && queue.length - index <= PREFETCH_AT) fetchBatch(level);
-  }, [level, queue.length, index, loadFailure, fetchBatch]);
+    if (started && level && !loadFailure && queue.length - index <= PREFETCH_AT) fetchBatch(level);
+  }, [started, level, queue.length, index, loadFailure, fetchBatch]);
 
   // Remembered as shown, so a later batch steers clear of it.
   useEffect(() => {
@@ -112,7 +113,15 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     setVerdict(null);
     setGradeFailure(null);
     void saveSpeakingLevel(next).catch(() => undefined);
-    fetchBatch(next);
+    // Mid-practice, a new level is a request to carry on at it; before Start,
+    // it only chooses where Start will begin.
+    if (started) fetchBatch(next);
+  };
+
+  const start = () => {
+    if (!level) return;
+    setStarted(true);
+    fetchBatch(level);
   };
 
   const submit = () => {
@@ -251,9 +260,18 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             )
           )}
         </p>
+      ) : !started ? (
+        <button
+          type="button"
+          className="btn btn--primary btn--block speaking__action"
+          disabled={level === null}
+          onClick={start}
+        >
+          Start at {level ?? '…'}
+        </button>
       ) : (
         <p className="speaking__note" role="status">
-          {loading || level === null ? 'Writing sentences…' : ''}
+          {loading ? 'Writing sentences…' : ''}
         </p>
       )}
     </div>
