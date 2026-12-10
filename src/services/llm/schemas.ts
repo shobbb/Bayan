@@ -106,7 +106,13 @@ export type LlmGradeResponse = z.infer<typeof llmGradeResponseSchema>;
 /** Sentences to translate into Arabic, each with a model translation (Speaking). */
 export const llmTranslationSentencesSchema = z.object({
   sentences: z
-    .array(z.object({ english: z.string().min(1), arabic: z.string().min(1) }))
+    .array(
+      z.object({
+        scenario: z.string().min(1),
+        english: z.string().min(1),
+        arabic: z.string().min(1),
+      }),
+    )
     .min(1),
 });
 export type LlmTranslationSentencesResponse = z.infer<typeof llmTranslationSentencesSchema>;

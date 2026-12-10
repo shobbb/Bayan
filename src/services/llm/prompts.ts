@@ -307,17 +307,20 @@ export function buildGradingPrompt(params: GradingPromptParams): string {
 
 const BASE_TRANSLATION_SENTENCES_INSTRUCTIONS = `You are writing English sentences for a learner of Arabic to translate into Modern Standard Arabic, as practice in producing Arabic.
 
-Each sentence must:
-- be one natural English sentence, the kind a person would actually say or write,
-- be pitched at the learner's level, described below, in both grammar and vocabulary,
-- translate naturally into Modern Standard Arabic (no wordplay, slang or culture-bound idioms that have no Arabic equivalent).
+Every sentence comes from a scenario: one short line naming a setting and a point of view — who is speaking or writing, where, and to whom. For example: "a fisherman in Oman radioing the harbour about a coming storm", "a grandmother writing a recipe card for her grandson", "a station announcer in Cairo reporting a delayed train", "a nurse on a night shift reassuring a patient's father".
 
-Vary the sentences: different topics, and different grammar to practise.
+Each sentence must:
+- be the one natural English sentence that person would say or write in that scenario,
+- be pitched at the learner's level, described below, in grammar and length — an unusual scenario still gets a sentence the level can handle,
+- use the vocabulary that belongs to its scenario, not generic everyday words,
+- translate naturally into Modern Standard Arabic (no wordplay, slang or culture-bound idioms that have no Arabic equivalent).
 
 For each sentence, also give one good Modern Standard Arabic translation, fully vowelled (tashkeel on every word).
 
 Respond with strict JSON only, with no prose before or after and no markdown code fence:
-{ "sentences": [ { "english": string, "arabic": string } ] }`;
+{ "sentences": [ { "scenario": string, "english": string, "arabic": string } ] }`;
+
+const INVENT_SCENARIOS = `Invent the scenarios yourself, and make them as different as possible from each other and from the recent ones listed. Range across the whole breadth of life: trades and professions, cities, villages, deserts, seas and workplaces, countries and cultures across the Arab world and beyond, children to the elderly, history and the present day, ordinary days, problems, emergencies and celebrations, every kind of mood, and every kind of text — conversation, phone call, text message, sign, announcement, letter, diary, report, advertisement. Across the batch, do not reuse the same main verbs or nouns.`;
 
 export interface TranslationSentencesPromptParams {
   /** CEFR level, e.g. "B1". */
@@ -327,16 +330,35 @@ export interface TranslationSentencesPromptParams {
   count: number;
   /** Recent sentences, so a new batch does not repeat them. */
   avoid: readonly string[];
+  /** Recent scenarios, so invented ones move somewhere new. */
+  avoidScenarios?: readonly string[];
+  /**
+   * Scenarios the learner chose, one sentence each, in order. Absent: the
+   * model invents them.
+   */
+  scenarios?: readonly string[];
+  /**
+   * A number that changes every call. The models take no temperature, and an
+   * identical prompt invites the same answer; this makes no two alike.
+   */
+  seed?: number;
 }
 
 export function buildTranslationSentencesPrompt(params: TranslationSentencesPromptParams): string {
+  const given = params.scenarios && params.scenarios.length > 0;
   return [
     BASE_TRANSLATION_SENTENCES_INSTRUCTIONS,
     `Learner level: ${params.level} (CEFR) — ${params.levelBrief}.`,
-    `Write ${params.count} sentences.`,
+    given
+      ? `Write one sentence for each of these scenarios, in this order, and return each scenario exactly as given:\n${params.scenarios!.map((s) => `- ${s}`).join('\n')}`
+      : `${INVENT_SCENARIOS}\n\nWrite ${params.count} sentences, one per scenario.`,
+    !given && params.avoidScenarios && params.avoidScenarios.length > 0
+      ? `Recent scenarios — go somewhere else entirely:\n${params.avoidScenarios.map((s) => `- ${s}`).join('\n')}`
+      : '',
     params.avoid.length > 0
       ? `Do not repeat or closely paraphrase any of these recent sentences:\n${params.avoid.map((s) => `- ${s}`).join('\n')}`
       : '',
+    !given && params.seed !== undefined ? `Variety seed: ${params.seed}. Let it push your choices somewhere unexpected.` : '',
   ]
     .filter((section) => section.trim().length > 0)
     .join('\n\n');

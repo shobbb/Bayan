@@ -10,10 +10,14 @@ import {
   type TranslationVerdict,
 } from '@/domain/speaking/types';
 import {
+  exerciseForScenario,
   gradeTranslationAnswer,
   loadSpeakingLevel,
+  loadSpeakingRecent,
   nextTranslationExercises,
+  rememberShown,
   saveSpeakingLevel,
+  type SpeakingRecent,
 } from '@/services/speaking/speakingService';
 import './SpeakingScreen.css';
 
@@ -21,8 +25,6 @@ export interface SpeakingScreenProps {
   onOpenSettings: () => void;
 }
 
-/** Sentences already shown, passed to each new batch so it does not repeat them. */
-const RECENT_LIMIT = 25;
 /** Fetch the next batch while this many sentences are still waiting. */
 const PREFETCH_AT = 2;
 
@@ -45,8 +47,15 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const [grading, setGrading] = useState(false);
   const [verdict, setVerdict] = useState<TranslationVerdict | null>(null);
   const [gradeFailure, setGradeFailure] = useState<Failure | null>(null);
+  // Editing the current scenario: the text being written, and the call that
+  // turns it into a sentence.
+  const [scenarioDraft, setScenarioDraft] = useState<string | null>(null);
+  const [rewriting, setRewriting] = useState(false);
+  const [rewriteFailure, setRewriteFailure] = useState<Failure | null>(null);
 
-  const recent = useRef<string[]>([]);
+  // Shown sentences and scenarios, kept between visits, so each batch is told
+  // what to stay away from rather than starting over every session.
+  const recent = useRef<SpeakingRecent>({ sentences: [], scenarios: [] });
   // Bumped on every level change, so a batch asked for at the old level is
   // dropped when it lands rather than mixed into the new one.
   const generation = useRef(0);
@@ -77,9 +86,12 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     [config],
   );
 
-  // The remembered level. Sentences wait for Start.
+  // The remembered level and history. Sentences wait for Start.
   useEffect(() => {
     let cancelled = false;
+    void loadSpeakingRecent().then((stored) => {
+      if (!cancelled) recent.current = stored;
+    });
     void loadSpeakingLevel().then((stored) => {
       if (!cancelled) setLevel(stored);
     });
@@ -98,9 +110,9 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   // Remembered as shown, so a later batch steers clear of it.
   useEffect(() => {
     if (!exercise) return;
-    recent.current = [...recent.current.filter((s) => s !== exercise.english), exercise.english].slice(
-      -RECENT_LIMIT,
-    );
+    void rememberShown(recent.current, exercise).then((next) => {
+      recent.current = next;
+    });
   }, [exercise]);
 
   const chooseLevel = (next: CefrLevel) => {
@@ -135,11 +147,33 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
       .finally(() => setGrading(false));
   };
 
-  const next = () => {
-    setIndex((i) => i + 1);
+  const resetAnswer = () => {
     setDraft('');
     setVerdict(null);
     setGradeFailure(null);
+    setScenarioDraft(null);
+    setRewriteFailure(null);
+  };
+
+  const next = () => {
+    setIndex((i) => i + 1);
+    resetAnswer();
+  };
+
+  // A new sentence for the scenario as the reader wrote it, in place of this one.
+  const rewrite = () => {
+    const scenario = scenarioDraft?.trim();
+    if (!level || !scenario || rewriting) return;
+    const at = index;
+    setRewriting(true);
+    setRewriteFailure(null);
+    exerciseForScenario(level, scenario, recent.current, config)
+      .then((fresh) => {
+        setQueue((current) => current.map((item, i) => (i === at ? fresh : item)));
+        resetAnswer();
+      })
+      .catch((error: unknown) => setRewriteFailure(describeFailure(error)))
+      .finally(() => setRewriting(false));
   };
 
   const passed = verdict?.pass === true;
@@ -169,6 +203,62 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
 
       {exercise ? (
         <section className="speaking__exercise">
+          {scenarioDraft === null ? (
+            <div className="speaking__scenario">
+              <p className="speaking__scenario-text">{exercise.scenario}</p>
+              <button
+                type="button"
+                className="btn btn--text btn--inline speaking__scenario-edit"
+                disabled={grading}
+                onClick={() => setScenarioDraft(exercise.scenario)}
+              >
+                Edit
+              </button>
+            </div>
+          ) : (
+            <div className="speaking__scenario-editor">
+              <label className="speaking__label" htmlFor="speaking-scenario">
+                Scenario
+              </label>
+              <textarea
+                id="speaking-scenario"
+                className="speaking__scenario-input"
+                rows={2}
+                value={scenarioDraft}
+                placeholder="Who is speaking, where, and to whom"
+                readOnly={rewriting}
+                onChange={(event) => setScenarioDraft(event.target.value)}
+              />
+              <div className="speaking__scenario-actions">
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--small"
+                  disabled={rewriting || scenarioDraft.trim() === ''}
+                  aria-busy={rewriting}
+                  onClick={rewrite}
+                >
+                  {rewriting ? 'Writing…' : 'New sentence for this'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--text btn--small"
+                  disabled={rewriting}
+                  onClick={() => {
+                    setScenarioDraft(null);
+                    setRewriteFailure(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+              {rewriteFailure && (
+                <p className="speaking__failure" role="status">
+                  {rewriteFailure.message}
+                </p>
+              )}
+            </div>
+          )}
+
           <p className="speaking__label">Translate into Arabic</p>
           <p className="speaking__english">{exercise.english}</p>
 

@@ -25,6 +25,38 @@ import { MissingApiKeyError } from '@/services/rounds/missingApiKey';
 export const SENTENCES_PER_BATCH = 5;
 
 const LEVEL_SETTING_KEY = 'speakingLevel';
+const RECENT_SETTING_KEY = 'speakingRecent';
+
+/** How much history each new batch is told to avoid. */
+export const RECENT_LIMIT = 40;
+
+/** What was shown lately, kept between visits so a new session does not start over. */
+export interface SpeakingRecent {
+  sentences: string[];
+  scenarios: string[];
+}
+
+export async function loadSpeakingRecent(): Promise<SpeakingRecent> {
+  const stored = await getSetting<SpeakingRecent>(RECENT_SETTING_KEY).catch(() => null);
+  const list = (value: unknown) =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').slice(-RECENT_LIMIT) : [];
+  return { sentences: list(stored?.sentences), scenarios: list(stored?.scenarios) };
+}
+
+/** Adds one shown exercise to the history and stores it. Returns the new history. */
+export async function rememberShown(
+  recent: SpeakingRecent,
+  exercise: TranslationExercise,
+): Promise<SpeakingRecent> {
+  const push = (list: string[], item: string) =>
+    [...list.filter((v) => v !== item), item].slice(-RECENT_LIMIT);
+  const next = {
+    sentences: push(recent.sentences, exercise.english),
+    scenarios: push(recent.scenarios, exercise.scenario),
+  };
+  await setSetting(RECENT_SETTING_KEY, next).catch(() => undefined);
+  return next;
+}
 
 export async function loadSpeakingLevel(): Promise<CefrLevel> {
   const stored = await getSetting<string>(LEVEL_SETTING_KEY).catch(() => null);
@@ -41,22 +73,64 @@ async function requireKey(): Promise<string> {
   return apiKey;
 }
 
-/** A batch of sentences to translate, none repeating the recent ones passed in. */
+function toExercises(sentences: { scenario: string; english: string; arabic: string }[]): TranslationExercise[] {
+  return sentences.map((s) => ({
+    scenario: s.scenario.trim(),
+    english: s.english.trim(),
+    reference: s.arabic.trim(),
+  }));
+}
+
+/**
+ * A batch of sentences to translate, each from a scenario the model invents,
+ * steered away from everything recent.
+ */
 export async function nextTranslationExercises(
   level: CefrLevel,
-  recent: readonly string[],
+  recent: SpeakingRecent,
   config: AppConfig,
+  random: () => number = Math.random,
 ): Promise<TranslationExercise[]> {
   const response = await generateTranslationSentences(
-    { level, levelBrief: LEVEL_BRIEF[level], count: SENTENCES_PER_BATCH, avoid: recent },
+    {
+      level,
+      levelBrief: LEVEL_BRIEF[level],
+      count: SENTENCES_PER_BATCH,
+      avoid: recent.sentences,
+      avoidScenarios: recent.scenarios,
+      seed: Math.floor(random() * 1_000_000),
+    },
     config.models.translation,
     await requireKey(),
     config.generation.maxValidationRetries,
   );
-  const seen = new Set(recent.map((s) => s.trim().toLowerCase()));
-  return response.sentences
-    .map((s) => ({ english: s.english.trim(), reference: s.arabic.trim() }))
-    .filter((s) => !seen.has(s.english.toLowerCase()));
+  const seen = new Set(recent.sentences.map((s) => s.trim().toLowerCase()));
+  return toExercises(response.sentences).filter((s) => !seen.has(s.english.toLowerCase()));
+}
+
+/** A fresh sentence for a scenario the learner wrote or edited. */
+export async function exerciseForScenario(
+  level: CefrLevel,
+  scenario: string,
+  recent: SpeakingRecent,
+  config: AppConfig,
+): Promise<TranslationExercise> {
+  const response = await generateTranslationSentences(
+    {
+      level,
+      levelBrief: LEVEL_BRIEF[level],
+      count: 1,
+      avoid: recent.sentences,
+      scenarios: [scenario.trim()],
+    },
+    config.models.translation,
+    await requireKey(),
+    config.generation.maxValidationRetries,
+  );
+  const [exercise] = toExercises(response.sentences);
+  if (!exercise) throw new Error('No sentence came back for that scenario. Try again.');
+  // The learner's own wording, whatever the model echoed.
+  return { ...exercise, scenario: scenario.trim() };
 }
 
 /** Marks one translation. Rejects when the call fails; nothing is stored either way. */
