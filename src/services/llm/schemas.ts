@@ -104,18 +104,40 @@ export const llmGradeResponseSchema = z.object({
 export type LlmGradeResponse = z.infer<typeof llmGradeResponseSchema>;
 
 /** Speaking cards: a life situation each, a sentence said in it, and its translation. */
-export const llmSpeakingCardsSchema = z.object({
-  cards: z
-    .array(
-      z.object({
-        scenario: z.string().min(1),
-        english: z.string().min(1),
-        arabic: z.string().min(1),
-      }),
-    )
-    .min(1),
-});
+export const llmSpeakingCardSchema = z
+  .object({
+    kind: z.enum(['sentence', 'dialogue']),
+    scenario: z.string().min(1),
+    partner: z.string().min(1).optional(),
+    dialogue: z
+      .array(z.object({ speaker: z.enum(['you', 'them']), arabic: z.string().min(1) }))
+      .optional(),
+    english: z.string().min(1),
+    arabic: z.string().min(1),
+  })
+  .refine(
+    (card) =>
+      card.kind === 'sentence' ||
+      (card.partner !== undefined &&
+        card.dialogue !== undefined &&
+        card.dialogue.length >= 5 &&
+        card.dialogue.length <= 9 &&
+        card.dialogue.at(-1)?.speaker === 'them'),
+    { message: 'A dialogue card needs a partner and 6 to 8 lines, the last one theirs' },
+  );
+
+export const llmSpeakingCardsSchema = z.object({ cards: z.array(llmSpeakingCardSchema).min(1) });
 export type LlmSpeakingCardsResponse = z.infer<typeof llmSpeakingCardsSchema>;
+
+/** The cards schema, held to the kinds asked for, in order, so a mismatch is retried. */
+export function speakingCardsSchemaFor(kinds: readonly ('sentence' | 'dialogue')[]) {
+  return llmSpeakingCardsSchema.refine(
+    (response) =>
+      response.cards.length === kinds.length &&
+      response.cards.every((card, i) => card.kind === kinds[i]),
+    { message: `Expected cards of these kinds, in order: ${kinds.join(', ')}` },
+  );
+}
 
 /** The verdict on one translation, with the learner's own sentence corrected. */
 export const llmTranslationGradeSchema = z.object({

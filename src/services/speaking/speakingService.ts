@@ -1,6 +1,7 @@
 /**
- * Reverse translation (Speaking): English sentences at a chosen level, and the
- * marking of the learner's Arabic translations.
+ * Reverse translation (Speaking): English sentences at a chosen level, some
+ * on their own in a situation and some as the reply in an Arabic conversation,
+ * and the marking of the learner's Arabic translations.
  *
  * Orchestration only. Hosted model only, as comprehension is: it writes and
  * marks Arabic for a learner who cannot check it, which is not a job for the
@@ -12,12 +13,15 @@ import {
   feedbackLanguage,
   isCefrLevel,
   LEVEL_BRIEF,
+  pickCardKinds,
   type CefrLevel,
+  type SpeakingCardKind,
   type TranslationExercise,
   type TranslationVerdict,
 } from '@/domain/speaking/types';
 import { getSetting, setSetting } from '@/data/settingsRepository';
 import { generateSpeakingCards, gradeTranslation } from '@/services/llm/generate';
+import type { LlmSpeakingCardsResponse } from '@/services/llm/schemas';
 import { getApiKey } from '@/services/platform/storage';
 import { MissingApiKeyError } from '@/services/rounds/missingApiKey';
 
@@ -75,30 +79,44 @@ export async function rememberShown(
   return next;
 }
 
-function toCards(cards: { scenario: string; english: string; arabic: string }[]): TranslationExercise[] {
+function toCards(cards: LlmSpeakingCardsResponse['cards']): TranslationExercise[] {
   return cards.map((c) => ({
     scenario: c.scenario.trim(),
+    ...(c.kind === 'dialogue' && c.partner && c.dialogue
+      ? {
+          dialogue: {
+            partner: c.partner.trim(),
+            lines: c.dialogue.map((line) => ({ speaker: line.speaker, arabic: line.arabic.trim() })),
+          },
+        }
+      : {}),
     english: c.english.trim(),
     reference: c.arabic.trim(),
   }));
 }
 
+/** The kind a card is, for replacing it with another of the same kind. */
+export function cardKind(card: TranslationExercise): SpeakingCardKind {
+  return card.dialogue ? 'dialogue' : 'sentence';
+}
+
 /**
  * Cards in situations the model invents, each its own, steered away from
- * everything recent. A count of one is what a card's ↻ asks for.
+ * everything recent. The kinds are drawn at random unless given; a single
+ * kind is what a card's ↻ asks for.
  */
 export async function nextSpeakingCards(
   level: CefrLevel,
   recent: SpeakingRecent,
   config: AppConfig,
-  count: number = SENTENCES_PER_BATCH,
+  kinds?: readonly SpeakingCardKind[],
   random: () => number = Math.random,
 ): Promise<TranslationExercise[]> {
   const response = await generateSpeakingCards(
     {
       level,
       levelBrief: LEVEL_BRIEF[level],
-      count,
+      kinds: kinds ?? pickCardKinds(SENTENCES_PER_BATCH, random),
       avoid: recent.sentences,
       avoidScenarios: recent.scenarios,
       seed: Math.floor(random() * 1_000_000),
@@ -111,15 +129,16 @@ export async function nextSpeakingCards(
   return toCards(response.cards).filter((c) => !seen.has(c.english.toLowerCase()));
 }
 
-/** A card for a situation the learner wrote, used as given. */
+/** A card of the given kind for a situation the learner wrote, used as given. */
 export async function cardForScenario(
   level: CefrLevel,
   scenario: string,
+  kind: SpeakingCardKind,
   recent: SpeakingRecent,
   config: AppConfig,
 ): Promise<TranslationExercise> {
   const response = await generateSpeakingCards(
-    { level, levelBrief: LEVEL_BRIEF[level], count: 1, avoid: recent.sentences, scenario: scenario.trim() },
+    { level, levelBrief: LEVEL_BRIEF[level], kinds: [kind], avoid: recent.sentences, scenario: scenario.trim() },
     config.models.translation,
     await requireKey(),
     config.generation.maxValidationRetries,
@@ -143,6 +162,7 @@ export async function gradeTranslationAnswer(
       english: exercise.english,
       reference: exercise.reference,
       answer: answer.trim(),
+      ...(exercise.dialogue ? { dialogue: exercise.dialogue } : {}),
       feedbackLanguage: feedbackLanguage(level),
     },
     config.models.translation,

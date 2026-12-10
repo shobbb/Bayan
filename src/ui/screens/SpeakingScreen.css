@@ -170,3 +170,43 @@
   align-items: center;
   margin-inline-start: calc(-1 * var(--space-2));
 }
+
+/* A dialogue card's conversation so far: their lines at the start, yours at the end. */
+.speaking__dialogue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.speaking__line {
+  max-width: 85%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.speaking__line--them {
+  align-self: flex-start;
+}
+
+.speaking__line--you {
+  align-self: flex-end;
+  border: 1px solid var(--rule);
+  background: transparent;
+}
+
+.speaking__speaker {
+  display: block;
+  font-family: var(--font-arabic);
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
+.speaking__line-text {
+  margin: 0;
+  font-family: var(--font-arabic);
+  font-size: 1.15rem;
+  line-height: 1.9;
+  color: var(--ink);
+}

@@ -11,6 +11,7 @@ import {
 } from '@/domain/speaking/types';
 import {
   cardForScenario,
+  cardKind,
   gradeTranslationAnswer,
   loadSpeakingLevel,
   loadSpeakingRecent,
@@ -174,10 +175,12 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   };
 
   const newSituation = () => {
-    if (!level) return;
+    if (!level || !exercise) return;
     const forLevel = level;
+    // A conversation is replaced by another conversation, a sentence by a sentence.
+    const kind = cardKind(exercise);
     replaceCard(async () => {
-      const [card] = await nextSpeakingCards(forLevel, recent.current, config, 1);
+      const [card] = await nextSpeakingCards(forLevel, recent.current, config, [kind]);
       if (!card) throw new Error('No new situation came back. Try again.');
       return card;
     });
@@ -185,9 +188,10 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
 
   const useOwnSituation = () => {
     const written = scenarioDraft?.trim();
-    if (!level || !written) return;
+    if (!level || !written || !exercise) return;
     const forLevel = level;
-    replaceCard(() => cardForScenario(forLevel, written, recent.current, config));
+    const kind = cardKind(exercise);
+    replaceCard(() => cardForScenario(forLevel, written, kind, recent.current, config));
   };
 
   const submit = () => {
@@ -325,7 +329,26 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
             </p>
           )}
 
-          <p className="speaking__label">Say in Arabic</p>
+          {/* The conversation so far, as written: the sentence below replies to it. */}
+          {exercise.dialogue && (
+            <div className="speaking__dialogue" dir="rtl" lang="ar">
+              {exercise.dialogue.lines.map((line, i) => (
+                <div
+                  key={i}
+                  className={'speaking__line speaking__line--' + line.speaker}
+                >
+                  <span className="speaking__speaker">
+                    {line.speaker === 'you' ? 'أَنْتَ' : exercise.dialogue!.partner}
+                  </span>
+                  <p className="speaking__line-text">{line.arabic}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <p className="speaking__label">
+            {exercise.dialogue ? 'Your reply, in Arabic' : 'Say in Arabic'}
+          </p>
           <p className="speaking__english">{exercise.english}</p>
 
           <textarea

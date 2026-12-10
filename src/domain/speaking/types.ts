@@ -28,9 +28,36 @@ export const LEVEL_BRIEF: Record<CefrLevel, string> = {
 };
 
 /** One sentence to translate, with a good translation kept back as a guide. */
+/** A card is a sentence said in a situation, or a reply in a conversation. */
+export type SpeakingCardKind = 'sentence' | 'dialogue';
+
+/** How often a card is a conversation rather than a single sentence. */
+export const DIALOGUE_SHARE = 0.4;
+
+/** The kind of each card in a batch, drawn independently. */
+export function pickCardKinds(count: number, random: () => number = Math.random): SpeakingCardKind[] {
+  return Array.from({ length: count }, () => (random() < DIALOGUE_SHARE ? 'dialogue' : 'sentence'));
+}
+
+export interface DialogueLine {
+  speaker: 'you' | 'them';
+  /** Fully vowelled. */
+  arabic: string;
+}
+
+/** The conversation so far, in Arabic, which the learner's sentence replies to. Not editable. */
+export interface Dialogue {
+  /** Who the learner is talking to: a name or a role, in Arabic. */
+  partner: string;
+  /** The last line is always theirs. */
+  lines: DialogueLine[];
+}
+
 export interface TranslationExercise {
   /** The life situation the sentence is said in, shown above it and editable. */
   scenario: string;
+  /** Present on a dialogue card: the sentence is the learner's next line in it. */
+  dialogue?: Dialogue;
   english: string;
   /** Fully vowelled. Shown after marking, never before. */
   reference: string;

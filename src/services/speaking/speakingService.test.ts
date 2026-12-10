@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APP_CONFIG } from '@/config';
 import { buildSpeakingCardsPrompt, buildTranslationGradingPrompt } from '@/services/llm/prompts';
 import { llmSpeakingCardsSchema, llmTranslationGradeSchema } from '@/services/llm/schemas';
-import { feedbackLanguage, isCefrLevel, LEVEL_BRIEF, nearlySame } from '@/domain/speaking/types';
+import { feedbackLanguage, isCefrLevel, LEVEL_BRIEF, nearlySame, pickCardKinds } from '@/domain/speaking/types';
+import { speakingCardsSchemaFor } from '@/services/llm/schemas';
 
 const settings = vi.hoisted(() => new Map<string, unknown>());
 const llm = vi.hoisted(() => ({ cards: vi.fn(), grade: vi.fn() }));
@@ -53,18 +54,18 @@ describe('nextSpeakingCards', () => {
   it('asks for a batch of cards, each its own situation, away from everything recent', async () => {
     llm.cards.mockResolvedValue({
       cards: [
-        { scenario: ' Your first day at a new job. ', english: ' Where do you keep the coffee? ', arabic: 'أَيْنَ تَضَعُونَ الْقَهْوَةَ؟' },
-        { scenario: 'Meeting a neighbour', english: 'Nice to meet you.', arabic: 'تَشَرَّفْتُ بِمَعْرِفَتِكَ.' },
+        { kind: 'sentence', scenario: ' Your first day at a new job. ', english: ' Where do you keep the coffee? ', arabic: 'أَيْنَ تَضَعُونَ الْقَهْوَةَ؟' },
+        { kind: 'sentence', scenario: 'Meeting a neighbour', english: 'Nice to meet you.', arabic: 'تَشَرَّفْتُ بِمَعْرِفَتِكَ.' },
       ],
     });
     const recent = { sentences: ['Nice to meet you.'], scenarios: ['Visiting your grandparents for Eid'] };
 
-    const cards = await service.nextSpeakingCards('A2', recent, DEFAULT_APP_CONFIG, 5, () => 0.25);
+    const cards = await service.nextSpeakingCards('A2', recent, DEFAULT_APP_CONFIG, ['sentence', 'sentence'], () => 0.25);
 
     expect(llm.cards.mock.calls[0]?.[0]).toEqual({
       level: 'A2',
       levelBrief: LEVEL_BRIEF.A2,
-      count: 5,
+      kinds: ['sentence', 'sentence'],
       avoid: ['Nice to meet you.'],
       avoidScenarios: ['Visiting your grandparents for Eid'],
       seed: 250000,
@@ -76,22 +77,59 @@ describe('nextSpeakingCards', () => {
     ]);
   });
 
-  it('asks for one card when a single card is replaced', async () => {
-    llm.cards.mockResolvedValue({ cards: [{ scenario: 's', english: 'e', arabic: 'ع' }] });
-    await service.nextSpeakingCards('B1', { sentences: [], scenarios: [] }, DEFAULT_APP_CONFIG, 1);
-    expect(llm.cards.mock.calls[0]?.[0]).toMatchObject({ count: 1 });
+  it('draws a batch of five kinds at random when none are given', async () => {
+    llm.cards.mockResolvedValue({ cards: [{ kind: 'sentence', scenario: 's', english: 'e', arabic: 'ع' }] });
+    const rolls = [0.1, 0.9, 0.5, 0.39, 0.4, 0.5];
+    await service.nextSpeakingCards('B1', { sentences: [], scenarios: [] }, DEFAULT_APP_CONFIG, undefined, () => rolls.shift()!);
+    expect(llm.cards.mock.calls[0]?.[0]).toMatchObject({
+      kinds: ['dialogue', 'sentence', 'sentence', 'dialogue', 'sentence'],
+      seed: 500000,
+    });
+  });
+
+  it('carries a dialogue card’s conversation through', async () => {
+    llm.cards.mockResolvedValue({
+      cards: [
+        {
+          kind: 'dialogue',
+          scenario: 'Returning a jacket at a shop',
+          partner: ' الْبَائِعُ ',
+          dialogue: [
+            { speaker: 'them', arabic: 'أَهْلًا، كَيْفَ أُسَاعِدُكَ؟ ' },
+            { speaker: 'you', arabic: 'اِشْتَرَيْتُ هَذِهِ السُّتْرَةَ أَمْسِ.' },
+          ],
+          english: 'It is too small.',
+          arabic: 'إِنَّهَا صَغِيرَةٌ جِدًّا.',
+        },
+      ],
+    });
+    const [card] = await service.nextSpeakingCards('B1', { sentences: [], scenarios: [] }, DEFAULT_APP_CONFIG, ['dialogue']);
+    expect(card?.dialogue).toEqual({
+      partner: 'الْبَائِعُ',
+      lines: [
+        { speaker: 'them', arabic: 'أَهْلًا، كَيْفَ أُسَاعِدُكَ؟' },
+        { speaker: 'you', arabic: 'اِشْتَرَيْتُ هَذِهِ السُّتْرَةَ أَمْسِ.' },
+      ],
+    });
+    expect(service.cardKind(card!)).toBe('dialogue');
+  });
+
+  it('draws about two in five as dialogues', () => {
+    expect(pickCardKinds(3, () => 0.39)).toEqual(['dialogue', 'dialogue', 'dialogue']);
+    expect(pickCardKinds(2, () => 0.4)).toEqual(['sentence', 'sentence']);
   });
 });
 
 describe('cardForScenario', () => {
   it('sends the learner’s situation and keeps their wording', async () => {
     llm.cards.mockResolvedValue({
-      cards: [{ scenario: 'At the dentist, nervous', english: 'Will it hurt?', arabic: 'هَلْ سَيُؤْلِمُ؟' }],
+      cards: [{ kind: 'sentence', scenario: 'At the dentist, nervous', english: 'Will it hurt?', arabic: 'هَلْ سَيُؤْلِمُ؟' }],
     });
 
     const card = await service.cardForScenario(
       'B1',
       '  at the dentist, nervous  ',
+      'sentence',
       { sentences: ['x'], scenarios: [] },
       DEFAULT_APP_CONFIG,
     );
@@ -99,7 +137,7 @@ describe('cardForScenario', () => {
     expect(llm.cards.mock.calls[0]?.[0]).toEqual({
       level: 'B1',
       levelBrief: LEVEL_BRIEF.B1,
-      count: 1,
+      kinds: ['sentence'],
       avoid: ['x'],
       scenario: 'at the dentist, nervous',
     });
@@ -157,13 +195,15 @@ describe('the translation prompts', () => {
     const prompt = buildSpeakingCardsPrompt({
       level: 'B2',
       levelBrief: LEVEL_BRIEF.B2,
-      count: 5,
+      kinds: ['sentence', 'dialogue', 'sentence', 'sentence', 'dialogue'],
       avoid: ['Nice to meet you.'],
       avoidScenarios: ['Visiting your grandparents for Eid'],
       seed: 42,
     });
 
     expect(prompt).toContain('Invent 5 situations, one card each');
+    expect(prompt).toContain('Card kinds, in this order: sentence, dialogue, sentence, sentence, dialogue.');
+    expect(prompt).toContain('the last line is theirs');
     expect(prompt).toContain('written to the learner as "you"');
     expect(prompt).toContain('Learner level: B2 (CEFR)');
     expect(prompt).toContain(LEVEL_BRIEF.B2);
@@ -177,14 +217,14 @@ describe('the translation prompts', () => {
     const prompt = buildSpeakingCardsPrompt({
       level: 'A1',
       levelBrief: LEVEL_BRIEF.A1,
-      count: 1,
+      kinds: ['dialogue'],
       avoid: [],
       avoidScenarios: ['ignored'],
       scenario: ' At the dentist ',
       seed: 7,
     });
 
-    expect(prompt).toContain('Write one card for this situation, and return it as the scenario exactly as given: At the dentist');
+    expect(prompt).toContain('Write one dialogue card for this situation, and return it as the scenario exactly as given: At the dentist');
     expect(prompt).not.toContain('Invent');
     expect(prompt).not.toContain('- ignored');
     expect(prompt).not.toContain('Variety seed');
@@ -208,10 +248,21 @@ describe('the translation prompts', () => {
 
   it('validates what comes back', () => {
     expect(llmSpeakingCardsSchema.safeParse({ cards: [] }).success).toBe(false);
-    expect(llmSpeakingCardsSchema.safeParse({ cards: [{ english: 'a', arabic: 'ب' }] }).success).toBe(false);
-    expect(
-      llmSpeakingCardsSchema.safeParse({ cards: [{ scenario: 's', english: 'a', arabic: 'ب' }] }).success,
-    ).toBe(true);
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [{ kind: 'sentence', english: 'a', arabic: 'ب' }] }).success).toBe(false);
+    const sentence = { kind: 'sentence', scenario: 's', english: 'a', arabic: 'ب' };
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [sentence] }).success).toBe(true);
+    const lines = (n: number, last: 'you' | 'them') =>
+      Array.from({ length: n }, (_, i) => ({ speaker: i === n - 1 ? last : i % 2 ? 'you' : 'them', arabic: 'ج' }));
+    const dialogue = { ...sentence, kind: 'dialogue', partner: 'سَارَةُ', dialogue: lines(6, 'them') };
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [dialogue] }).success).toBe(true);
+    // The learner replies, so the last line is theirs; and it is a real conversation.
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [{ ...dialogue, dialogue: lines(6, 'you') }] }).success).toBe(false);
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [{ ...dialogue, dialogue: lines(2, 'them') }] }).success).toBe(false);
+    expect(llmSpeakingCardsSchema.safeParse({ cards: [{ ...dialogue, partner: undefined }] }).success).toBe(false);
+    // Held to the kinds asked for, so a mismatch is retried.
+    expect(speakingCardsSchemaFor(['dialogue', 'sentence']).safeParse({ cards: [dialogue, sentence] }).success).toBe(true);
+    expect(speakingCardsSchemaFor(['dialogue', 'sentence']).safeParse({ cards: [sentence, dialogue] }).success).toBe(false);
+    expect(speakingCardsSchemaFor(['dialogue']).safeParse({ cards: [dialogue, sentence] }).success).toBe(false);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: '' }).success).toBe(false);
     expect(llmTranslationGradeSchema.safeParse({ pass: true, feedback: 'ok', corrected: 'جُمْلَةٌ' }).success).toBe(true);
   });
@@ -243,5 +294,34 @@ describe('the marking prompt’s feedback', () => {
       expect(prompt).toContain('"feedback" is ONE short sentence');
       expect(prompt).toContain('Do not list every mistake');
     }
+  });
+});
+
+describe('marking a reply in a conversation', () => {
+  it('gives the marker the conversation, so the reply is judged in it', () => {
+    const prompt = buildTranslationGradingPrompt({
+      level: 'B1',
+      english: 'It is too small.',
+      reference: 'إِنَّهَا صَغِيرَةٌ جِدًّا.',
+      answer: 'هي صغيرة',
+      dialogue: {
+        partner: 'الْبَائِعُ',
+        lines: [
+          { speaker: 'them', arabic: 'كَيْفَ أُسَاعِدُكَ؟' },
+          { speaker: 'you', arabic: 'اِشْتَرَيْتُ سُتْرَةً.' },
+          { speaker: 'them', arabic: 'مَا الْمُشْكِلَةُ؟' },
+        ],
+      },
+      feedbackLanguage: 'arabic',
+    });
+    expect(prompt).toContain("the learner's reply in this conversation with الْبَائِعُ");
+    expect(prompt).toContain('Them: كَيْفَ أُسَاعِدُكَ؟\nLearner: اِشْتَرَيْتُ سُتْرَةً.\nThem: مَا الْمُشْكِلَةُ؟');
+  });
+
+  it('sends a dialogue card’s conversation with the answer', async () => {
+    llm.grade.mockResolvedValue({ pass: true, feedback: 'ok', corrected: 'هِيَ صَغِيرَةٌ.' });
+    const dialogue = { partner: 'سَارَةُ', lines: [{ speaker: 'them' as const, arabic: 'مَرْحَبًا' }] };
+    await service.gradeTranslationAnswer('B1', { scenario: 's', dialogue, english: 'Hi.', reference: 'أَهْلًا.' }, 'اهلا', DEFAULT_APP_CONFIG);
+    expect(llm.grade.mock.calls[0]?.[0]).toMatchObject({ dialogue });
   });
 });

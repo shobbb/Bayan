@@ -14,7 +14,7 @@ import {
   llmRoundResponseSchema,
   llmSentencesResponseSchema,
   llmTranslationGradeSchema,
-  llmSpeakingCardsSchema,
+  speakingCardsSchemaFor,
   type LlmComprehensionResponse,
   type LlmGradeResponse,
   type LlmGlossesResponse,
@@ -258,7 +258,7 @@ export async function generateSpeakingCards(
   client: LlmClient = anthropicClient,
 ): Promise<LlmSpeakingCardsResponse> {
   const prompt = buildSpeakingCardsPrompt(params);
-  return generateAndValidate(client, route, apiKey, prompt, llmSpeakingCardsSchema, maxRetries);
+  return generateAndValidate(client, route, apiKey, prompt, speakingCardsSchemaFor(params.kinds), maxRetries);
 }
 
 /** Marks one translation into Arabic: pass or not, feedback, and the learner's sentence corrected. */

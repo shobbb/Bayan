@@ -308,21 +308,29 @@ export function buildGradingPrompt(params: GradingPromptParams): string {
 const BASE_SPEAKING_CARDS_INSTRUCTIONS = `You are writing speaking practice for a learner of Arabic: moments from everyday life, and one thing the learner would say out loud in each, for them to put into Modern Standard Arabic.
 
 Each card has:
+- "kind": "sentence" or "dialogue", as asked below.
 - "scenario": one short line describing an everyday life situation, written to the learner as "you": where you are, who you are talking to, and what is happening. A real moment from a life, the kind of thing people actually talk through — for example: your first day at a new school, catching up with a coworker after the holidays, telling your landlord the heating is broken, visiting your grandparents for Eid, a job interview, planning a trip with a friend, comforting a friend who failed an exam.
 - "english": one natural sentence the learner would say out loud in that situation, in the first person — asking, telling, reacting, explaining or suggesting — using vocabulary that belongs to the situation.
 - "arabic": one good Modern Standard Arabic translation of it, fully vowelled (tashkeel on every word).
 
+A "dialogue" card also has:
+- "partner": who you are talking to in the situation, as a short label in Arabic, fully vowelled: a name or a role (for example سَارَةُ, or الْمُوَظَّفُ).
+- "dialogue": the conversation so far between you and them, 6 to 8 lines of Modern Standard Arabic, fully vowelled, each { "speaker": "you" | "them", "arabic": string }. Speakers alternate, as a real exchange that moves forward, and the last line is theirs.
+Then "english" is what you say next, replying to their last line so that it only makes sense after it, and "arabic" its translation. The dialogue's Arabic is pitched at the learner's level too.
+A "sentence" card has no "partner" or "dialogue".
+
 Every sentence must be pitched at the learner's level, described below, in grammar and length, and must translate naturally into Modern Standard Arabic (no wordplay, slang or culture-bound idioms with no Arabic equivalent).
 
 Respond with strict JSON only, with no prose before or after and no markdown code fence:
-{ "cards": [ { "scenario": string, "english": string, "arabic": string } ] }`;
+{ "cards": [ { "kind": "sentence" | "dialogue", "scenario": string, "partner"?: string, "dialogue"?: [ { "speaker": "you" | "them", "arabic": string } ], "english": string, "arabic": string } ] }`;
 
 export interface SpeakingCardsPromptParams {
   /** CEFR level, e.g. "B1". */
   level: string;
   /** What that level means for the sentences to write. */
   levelBrief: string;
-  count: number;
+  /** The kind of each card to write, in order; one card per entry. */
+  kinds: readonly ('sentence' | 'dialogue')[];
   /** Recent sentences, not to be repeated. */
   avoid: readonly string[];
   /** Recent situations, so invented ones go somewhere new. */
@@ -343,8 +351,8 @@ export function buildSpeakingCardsPrompt(params: SpeakingCardsPromptParams): str
     BASE_SPEAKING_CARDS_INSTRUCTIONS,
     `Learner level: ${params.level} (CEFR) — ${params.levelBrief}.`,
     given
-      ? `Write one card for this situation, and return it as the scenario exactly as given: ${params.scenario!.trim()}`
-      : `Invent ${params.count} situations, one card each, as different as possible from each other and from the recent ones listed. Across the cards, do not reuse the same main verbs or nouns.`,
+      ? `Write one ${params.kinds[0] ?? 'sentence'} card for this situation, and return it as the scenario exactly as given: ${params.scenario!.trim()}`
+      : `Invent ${params.kinds.length} situations, one card each, as different as possible from each other and from the recent ones listed. Across the cards, do not reuse the same main verbs or nouns.\n\nCard kinds, in this order: ${params.kinds.join(', ')}.`,
     !given && params.avoidScenarios && params.avoidScenarios.length > 0
       ? `Recent situations — go somewhere else:\n${params.avoidScenarios.map((s) => `- ${s}`).join('\n')}`
       : '',
@@ -376,6 +384,8 @@ export interface TranslationGradingPromptParams {
   english: string;
   reference: string;
   answer: string;
+  /** On a dialogue card: the conversation the sentence replies to. */
+  dialogue?: { partner: string; lines: readonly { speaker: 'you' | 'them'; arabic: string }[] };
   /** The language the learner can read their feedback in. */
   feedbackLanguage: 'english' | 'arabic';
 }
@@ -389,8 +399,15 @@ export function buildTranslationGradingPrompt(params: TranslationGradingPromptPa
     BASE_TRANSLATION_GRADING_INSTRUCTIONS,
     feedback,
     `Learner level: ${params.level} (CEFR).`,
+    params.dialogue
+      ? `The sentence is the learner's reply in this conversation with ${params.dialogue.partner}; their Arabic should fit it (who is addressed, and what was said):\n${params.dialogue.lines
+          .map((line) => `${line.speaker === 'you' ? 'Learner' : 'Them'}: ${line.arabic}`)
+          .join('\n')}`
+      : '',
     `English sentence: ${params.english}`,
     `Model translation: ${params.reference}`,
     `Learner's translation: ${params.answer}`,
-  ].join('\n\n');
+  ]
+    .filter((section) => section !== '')
+    .join('\n\n');
 }
