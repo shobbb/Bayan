@@ -13,6 +13,7 @@ export type QueryKind =
   | 'distractorGeneration' // multiple-choice wrong answers
   | 'wordGlossing' // translations for words met in published text
   | 'comprehension' // questions on an article, and marking free answers to them
+  | 'translation' // English sentences to translate into Arabic, and marking the translations
   | 'diacritization'; // optional: re-vowel existing text
 
 /**
@@ -88,5 +89,9 @@ export const DEFAULT_MODEL_ROUTES: ModelRoutes = {
   // reader's free answers to them. A wrong answer key or a wrong verdict tells
   // a reader who understood that they did not, so medium.
   comprehension: { model: DEFAULT_MODEL, maxTokens: 8000, effort: 'medium' },
+  // Writes English sentences at a chosen level, each with a vowelled model
+  // translation, and marks the learner's translations. A wrong verdict tells a
+  // learner who got it right that they did not, so medium, as comprehension.
+  translation: { model: DEFAULT_MODEL, maxTokens: 8000, effort: 'medium' },
   diacritization: { model: DEFAULT_MODEL, maxTokens: 8000, effort: 'high' },
 };

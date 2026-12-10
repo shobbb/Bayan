@@ -304,3 +304,78 @@ export function buildGradingPrompt(params: GradingPromptParams): string {
     `Learner's answer: ${params.learnerAnswer}`,
   ].join('\n\n');
 }
+
+const BASE_TRANSLATION_SENTENCES_INSTRUCTIONS = `You are writing English sentences for a learner of Arabic to translate into Modern Standard Arabic, as practice in producing Arabic.
+
+Each sentence must:
+- be one natural English sentence, the kind a person would actually say or write,
+- be pitched at the learner's level, described below, in both grammar and vocabulary,
+- translate naturally into Modern Standard Arabic (no wordplay, slang or culture-bound idioms that have no Arabic equivalent).
+
+Vary the sentences: different topics, and different grammar to practise.
+
+For each sentence, also give one good Modern Standard Arabic translation, fully vowelled (tashkeel on every word).
+
+Respond with strict JSON only, with no prose before or after and no markdown code fence:
+{ "sentences": [ { "english": string, "arabic": string } ] }`;
+
+export interface TranslationSentencesPromptParams {
+  /** CEFR level, e.g. "B1". */
+  level: string;
+  /** What that level means for the sentences to write. */
+  levelBrief: string;
+  count: number;
+  /** Recent sentences, so a new batch does not repeat them. */
+  avoid: readonly string[];
+}
+
+export function buildTranslationSentencesPrompt(params: TranslationSentencesPromptParams): string {
+  return [
+    BASE_TRANSLATION_SENTENCES_INSTRUCTIONS,
+    `Learner level: ${params.level} (CEFR) — ${params.levelBrief}.`,
+    `Write ${params.count} sentences.`,
+    params.avoid.length > 0
+      ? `Do not repeat or closely paraphrase any of these recent sentences:\n${params.avoid.map((s) => `- ${s}`).join('\n')}`
+      : '',
+  ]
+    .filter((section) => section.trim().length > 0)
+    .join('\n\n');
+}
+
+const BASE_TRANSLATION_GRADING_INSTRUCTIONS = `You are marking a learner's translation of an English sentence into Modern Standard Arabic.
+
+Judge whether the learner's Arabic conveys the English sentence's meaning, correctly and grammatically.
+- Any correct translation passes, in whatever wording or word order Arabic allows. The model translation is a guide, not the only right answer.
+- Ignore missing or partial vowel marks (tashkeel), hamza written on the wrong seat or left out, and small spelling slips that do not turn the word into a different one.
+- Do not pass it if meaning is missing, added or changed, or if it has grammar mistakes a reader would notice: agreement, verb forms, word choice, and case or number endings where they are written in letters (the dual, sound plurals, the five nouns).
+- Hold it to what a learner at the stated level should get right: at A1 and A2, simple or slightly stiff phrasing that is correct passes; from B2 up, expect phrasing that reads naturally.
+- It should be Modern Standard Arabic. An answer in a spoken dialect does not pass; say so plainly.
+
+"corrected" is the learner's own translation with its mistakes fixed, changing as little as possible, fully vowelled. If it had no mistakes, it is their translation, vowelled.
+
+Respond with strict JSON only, with no prose before or after and no markdown code fence:
+{ "pass": boolean, "feedback": string, "corrected": string }`;
+
+export interface TranslationGradingPromptParams {
+  level: string;
+  english: string;
+  reference: string;
+  answer: string;
+  /** The language the learner can read their feedback in. */
+  feedbackLanguage: 'english' | 'arabic';
+}
+
+export function buildTranslationGradingPrompt(params: TranslationGradingPromptParams): string {
+  const feedback =
+    params.feedbackLanguage === 'english'
+      ? '"feedback" is one to three short sentences in plain English, addressed to the learner. If it passes, confirm it and mention any small slip. If not, name each specific mistake and what it should be.'
+      : '"feedback" is one to three short sentences in simple Modern Standard Arabic, fully vowelled, addressed to the learner, in words a learner at this level can follow. If it passes, confirm it and mention any small slip. If not, name each specific mistake and what it should be.';
+  return [
+    BASE_TRANSLATION_GRADING_INSTRUCTIONS,
+    feedback,
+    `Learner level: ${params.level} (CEFR).`,
+    `English sentence: ${params.english}`,
+    `Model translation: ${params.reference}`,
+    `Learner's translation: ${params.answer}`,
+  ].join('\n\n');
+}

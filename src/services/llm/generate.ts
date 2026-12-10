@@ -13,11 +13,15 @@ import {
   llmGlossesResponseSchema,
   llmRoundResponseSchema,
   llmSentencesResponseSchema,
+  llmTranslationGradeSchema,
+  llmTranslationSentencesSchema,
   type LlmComprehensionResponse,
   type LlmGradeResponse,
   type LlmGlossesResponse,
   type LlmRoundResponse,
   type LlmSentencesResponse,
+  type LlmTranslationGradeResponse,
+  type LlmTranslationSentencesResponse,
 } from './schemas';
 import { salvageEntries, normalizeStructuralPunctuation } from './salvage';
 import {
@@ -26,11 +30,15 @@ import {
   buildGlossPrompt,
   buildRoundGenerationPrompt,
   buildSentenceGenerationPrompt,
+  buildTranslationGradingPrompt,
+  buildTranslationSentencesPrompt,
   type ComprehensionPromptParams,
   type GradingPromptParams,
   type GlossPromptParams,
   type RoundPromptParams,
   type SentencePromptParams,
+  type TranslationGradingPromptParams,
+  type TranslationSentencesPromptParams,
 } from './prompts';
 
 export class LlmValidationError extends Error {
@@ -239,4 +247,28 @@ export async function gradeFreeResponse(
 ): Promise<LlmGradeResponse> {
   const prompt = buildGradingPrompt(params);
   return generateAndValidate(client, route, apiKey, prompt, llmGradeResponseSchema, maxRetries);
+}
+
+/** A batch of English sentences to translate, at one level, each with a model translation. */
+export async function generateTranslationSentences(
+  params: TranslationSentencesPromptParams,
+  route: ModelRoute,
+  apiKey: string,
+  maxRetries: number,
+  client: LlmClient = anthropicClient,
+): Promise<LlmTranslationSentencesResponse> {
+  const prompt = buildTranslationSentencesPrompt(params);
+  return generateAndValidate(client, route, apiKey, prompt, llmTranslationSentencesSchema, maxRetries);
+}
+
+/** Marks one translation into Arabic: pass or not, feedback, and the learner's sentence corrected. */
+export async function gradeTranslation(
+  params: TranslationGradingPromptParams,
+  route: ModelRoute,
+  apiKey: string,
+  maxRetries: number,
+  client: LlmClient = anthropicClient,
+): Promise<LlmTranslationGradeResponse> {
+  const prompt = buildTranslationGradingPrompt(params);
+  return generateAndValidate(client, route, apiKey, prompt, llmTranslationGradeSchema, maxRetries);
 }

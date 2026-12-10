@@ -102,6 +102,11 @@ const QUERY_KINDS: ReadonlyArray<{ kind: QueryKind; label: string; help: string 
     help: 'Writes questions on an article, in Arabic, when you ask for them — one call per article, kept and reused — and marks each free answer you submit, one call per submission.',
   },
   {
+    kind: 'translation',
+    label: 'Translation practice',
+    help: 'Writes the English sentences for Speaking at the level you pick, five to a call with a model Arabic translation each, and marks each translation you submit, one call per submission.',
+  },
+  {
     kind: 'distractorGeneration',
     label: 'Distractor generation',
     help: 'Writes the wrong answers for multiple choice.',

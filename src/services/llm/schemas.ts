@@ -102,3 +102,19 @@ export const llmGradeResponseSchema = z.object({
 });
 
 export type LlmGradeResponse = z.infer<typeof llmGradeResponseSchema>;
+
+/** Sentences to translate into Arabic, each with a model translation (Speaking). */
+export const llmTranslationSentencesSchema = z.object({
+  sentences: z
+    .array(z.object({ english: z.string().min(1), arabic: z.string().min(1) }))
+    .min(1),
+});
+export type LlmTranslationSentencesResponse = z.infer<typeof llmTranslationSentencesSchema>;
+
+/** The verdict on one translation, with the learner's own sentence corrected. */
+export const llmTranslationGradeSchema = z.object({
+  pass: z.boolean(),
+  feedback: z.string().min(1),
+  corrected: z.string().min(1),
+});
+export type LlmTranslationGradeResponse = z.infer<typeof llmTranslationGradeSchema>;

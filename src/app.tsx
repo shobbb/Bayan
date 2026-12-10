@@ -8,6 +8,7 @@ import { DrillScreen } from '@/ui/screens/DrillScreen';
 import { LibraryScreen } from '@/ui/screens/LibraryScreen';
 import { QuestionsScreen } from '@/ui/screens/QuestionsScreen';
 import { ListeningScreen } from '@/ui/screens/ListeningScreen';
+import { SpeakingScreen } from '@/ui/screens/SpeakingScreen';
 import { ListeningLessonScreen } from '@/ui/screens/ListeningLessonScreen';
 import { LessonPlayer, ListeningAudioScreen } from '@/ui/screens/ListeningAudioScreen';
 import {
@@ -614,6 +615,10 @@ function AppScreens({ startupNotice }: { startupNotice: string | null }) {
       <BottomNav active={tab} onNavigate={handleNavigate} />
     </>
   );
+
+  if (screen.name === 'speaking') {
+    return withNav('speaking', <SpeakingScreen onOpenSettings={handleOpenSettings} />);
+  }
 
   if (screen.name === 'listening') {
     return withNav(

@@ -1,6 +1,6 @@
 import './BottomNav.css';
 
-export type NavTab = 'home' | 'library' | 'listening' | 'stats' | 'settings';
+export type NavTab = 'home' | 'library' | 'listening' | 'speaking' | 'stats' | 'settings';
 
 export interface BottomNavProps {
   active: NavTab;
@@ -34,6 +34,11 @@ const NAV_ITEMS: readonly NavItem[] = [
     label: 'Listening',
     path: 'M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v5H4zM17 15h3v5h-3z',
   },
+  {
+    id: 'speaking',
+    label: 'Speaking',
+    path: 'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v3.5M9 20.5h6',
+  },
   { id: 'stats', label: 'Stats', path: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   {
     id: 'settings',
@@ -43,7 +48,7 @@ const NAV_ITEMS: readonly NavItem[] = [
 ];
 
 /**
- * Bottom navigation across the five destinations.
+ * Bottom navigation across the six destinations.
  *
  * Deliberately absent from reading and drilling. Those are the two screens
  * where the interface is supposed to disappear (§5.1), the reader already owns
