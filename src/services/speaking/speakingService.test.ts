@@ -364,3 +364,50 @@ describe('marking a reply in a conversation', () => {
     expect(llm.grade.mock.calls[0]?.[0]).toMatchObject({ dialogue });
   });
 });
+
+describe('the saved session', () => {
+  const card = { scenario: 's', english: 'I drink tea.', reference: 'أَشْرَبُ الشَّايَ.' };
+  const dialogueCard = {
+    scenario: 'd',
+    dialogue: { partner: 'سَارَةُ', lines: [{ speaker: 'them' as const, arabic: 'مَرْحَبًا' }] },
+    english: 'Hi.',
+    reference: 'أَهْلًا.',
+  };
+  const topicCard = { scenario: 't', passage: ['أ', 'ب', 'ج'], english: 'x', reference: 'ي' };
+
+  // Closing the app keeps the cards not yet done, and the current card's
+  // answer and marking, so nothing already paid for is asked for again.
+  it('comes back as it was saved', async () => {
+    expect(await service.loadSpeakingSession()).toBeNull();
+    const session = {
+      level: 'B2' as const,
+      cards: [card, dialogueCard, topicCard],
+      draft: 'اشرب الشاي',
+      verdict: { pass: true, feedback: 'ok', corrected: 'أَشْرَبُ الشَّايَ.' },
+      revealed: false,
+    };
+    await service.saveSpeakingSession(session);
+    expect(await service.loadSpeakingSession()).toEqual(session);
+  });
+
+  it('is cleared when no cards are left', async () => {
+    await service.saveSpeakingSession({ level: 'B1', cards: [card], draft: '', verdict: null, revealed: false });
+    await service.saveSpeakingSession({ level: 'B1', cards: [], draft: '', verdict: null, revealed: false });
+    expect(await service.loadSpeakingSession()).toBeNull();
+  });
+
+  it('drops what does not read as a session, and an answer whose card was dropped', async () => {
+    settings.set('speakingSession', { level: 'Z9', cards: [card] });
+    expect(await service.loadSpeakingSession()).toBeNull();
+    settings.set('speakingSession', { level: 'B1', cards: 'nope' });
+    expect(await service.loadSpeakingSession()).toBeNull();
+    settings.set('speakingSession', {
+      level: 'B1',
+      cards: [{ english: 'no scenario' }, card],
+      draft: 'for the dropped card',
+      verdict: { pass: true, feedback: 'f', corrected: 'c' },
+      revealed: true,
+    });
+    expect(await service.loadSpeakingSession()).toEqual({ level: 'B1', cards: [card], draft: '', verdict: null, revealed: false });
+  });
+});

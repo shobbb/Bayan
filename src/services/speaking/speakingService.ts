@@ -65,6 +65,65 @@ export async function loadSpeakingRecent(): Promise<SpeakingRecent> {
   return { sentences: list(stored?.sentences), scenarios: list(stored?.scenarios) };
 }
 
+const SESSION_SETTING_KEY = 'speakingSession';
+
+/**
+ * Where the learner is: the cards not yet done, the current one first, and
+ * that card's answer and marking. Kept so that closing the app does not throw
+ * away cards already paid for, or a marking already made.
+ */
+export interface SpeakingSession {
+  level: CefrLevel;
+  cards: TranslationExercise[];
+  draft: string;
+  verdict: TranslationVerdict | null;
+  revealed: boolean;
+}
+
+const isString = (v: unknown): v is string => typeof v === 'string';
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
+function isExercise(v: unknown): v is TranslationExercise {
+  if (!isRecord(v) || !isString(v.scenario) || !isString(v.english) || !isString(v.reference)) return false;
+  if (v.passage !== undefined && !(Array.isArray(v.passage) && v.passage.every(isString))) return false;
+  if (v.dialogue !== undefined) {
+    const d = v.dialogue;
+    if (!isRecord(d) || !isString(d.partner) || !Array.isArray(d.lines)) return false;
+    const linesOk = d.lines.every(
+      (line: unknown) =>
+        isRecord(line) && (line.speaker === 'you' || line.speaker === 'them') && isString(line.arabic),
+    );
+    if (!linesOk) return false;
+  }
+  return true;
+}
+
+function isVerdict(v: unknown): v is TranslationVerdict {
+  return isRecord(v) && typeof v.pass === 'boolean' && isString(v.feedback) && isString(v.corrected);
+}
+
+/** The saved session, or null when there is none or it is not usable. */
+export async function loadSpeakingSession(): Promise<SpeakingSession | null> {
+  const stored = await getSetting<unknown>(SESSION_SETTING_KEY).catch(() => null);
+  if (!isRecord(stored) || !isCefrLevel(stored.level) || !Array.isArray(stored.cards)) return null;
+  const cards = stored.cards.filter(isExercise);
+  if (cards.length === 0) return null;
+  // The answer belongs to the first card; if that card did not survive, neither does it.
+  const firstKept = cards[0] === stored.cards[0];
+  return {
+    level: stored.level,
+    cards,
+    draft: firstKept && isString(stored.draft) ? stored.draft : '',
+    verdict: firstKept && isVerdict(stored.verdict) ? stored.verdict : null,
+    revealed: firstKept && stored.revealed === true,
+  };
+}
+
+/** Stores the session; an empty one clears it. */
+export async function saveSpeakingSession(session: SpeakingSession): Promise<void> {
+  await setSetting(SESSION_SETTING_KEY, session.cards.length > 0 ? session : null).catch(() => undefined);
+}
+
 /** Adds one shown card to the history and stores it. Returns the new history. */
 export async function rememberShown(
   recent: SpeakingRecent,

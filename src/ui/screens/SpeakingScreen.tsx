@@ -15,9 +15,11 @@ import {
   gradeTranslationAnswer,
   loadSpeakingLevel,
   loadSpeakingRecent,
+  loadSpeakingSession,
   nextSpeakingCards,
   rememberShown,
   saveSpeakingLevel,
+  saveSpeakingSession,
   type SpeakingRecent,
 } from '@/services/speaking/speakingService';
 import './SpeakingScreen.css';
@@ -36,7 +38,9 @@ const PREFETCH_AT = 2;
  * a new one, or rewritten, and the sentence is written again for it.
  *
  * Nothing is asked of the model until Start: every call is on the reader's
- * key, and opening a tab is not asking for one.
+ * key, and opening a tab is not asking for one. Cards not yet done are kept,
+ * so reopening the app carries on from the same card, with no call until the
+ * reader moves on.
  */
 export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const config = useConfig();
@@ -56,6 +60,14 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const [gradeFailure, setGradeFailure] = useState<Failure | null>(null);
   /** The learner asked to see the answer instead of checking theirs. */
   const [revealed, setRevealed] = useState(false);
+  /**
+   * Whether running low may fetch more. Off after a restored session until the
+   * reader does something, so that reopening the app calls nothing.
+   */
+  const [mayFetch, setMayFetch] = useState(false);
+  // Set once the saved session has been read, so it is not overwritten by
+  // the empty state the screen starts with.
+  const [restored, setRestored] = useState(false);
 
   // Shown sentences and situations, kept between visits, so each call is told
   // what to stay away from.
@@ -67,11 +79,22 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadSpeakingLevel(), loadSpeakingRecent()]).then(
-      ([storedLevel, storedRecent]) => {
+    void Promise.all([loadSpeakingLevel(), loadSpeakingRecent(), loadSpeakingSession()]).then(
+      ([storedLevel, storedRecent, session]) => {
         if (cancelled) return;
-        setLevel(storedLevel);
         recent.current = storedRecent;
+        if (session) {
+          setLevel(session.level);
+          setQueue(session.cards);
+          setIndex(0);
+          setDraft(session.draft);
+          setVerdict(session.verdict);
+          setRevealed(session.revealed);
+          setStarted(true);
+        } else {
+          setLevel(storedLevel);
+        }
+        setRestored(true);
       },
     );
     return () => {
@@ -115,6 +138,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const start = () => {
     if (!level) return;
     setStarted(true);
+    setMayFetch(true);
     fetchBatch(level);
   };
 
@@ -125,6 +149,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     // Mid-practice, the cards start over at the new level; before Start, this
     // only chooses where Start begins.
     if (started) {
+      setMayFetch(true);
       generation.current += 1;
       fetching.current = false;
       setQueue([]);
@@ -140,10 +165,23 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
 
   // Keep a batch ahead, so the next card is ready when this one is done.
   useEffect(() => {
-    if (started && level && !loadFailure && !fetchingBatch && queue.length - index <= PREFETCH_AT) {
+    if (
+      started &&
+      mayFetch &&
+      level &&
+      !loadFailure &&
+      !fetchingBatch &&
+      queue.length - index <= PREFETCH_AT
+    ) {
       fetchBatch(level);
     }
-  }, [started, level, queue.length, index, loadFailure, fetchingBatch, fetchBatch]);
+  }, [started, mayFetch, level, queue.length, index, loadFailure, fetchingBatch, fetchBatch]);
+
+  // Keep where the reader is: the cards from this one on, and its answer.
+  useEffect(() => {
+    if (!restored || !started || !level) return;
+    void saveSpeakingSession({ level, cards: queue.slice(index), draft, verdict, revealed });
+  }, [restored, started, level, queue, index, draft, verdict, revealed]);
 
   // Shown: later calls steer clear of its sentence and situation.
   useEffect(() => {
@@ -158,6 +196,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     if (replacing) return;
     const ticket = generation.current;
     const at = index;
+    setMayFetch(true);
     setReplacing(true);
     setReplaceFailure(null);
     make()
@@ -205,6 +244,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   };
 
   const next = () => {
+    setMayFetch(true);
     setIndex((i) => i + 1);
     resetAnswer();
   };
