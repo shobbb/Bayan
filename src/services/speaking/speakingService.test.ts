@@ -378,7 +378,7 @@ describe('the saved session', () => {
   // Closing the app keeps the cards not yet done, and the current card's
   // answer and marking, so nothing already paid for is asked for again.
   it('comes back as it was saved', async () => {
-    expect(await service.loadSpeakingSession()).toBeNull();
+    expect(await service.loadSpeakingSession('B2')).toBeNull();
     const session = {
       level: 'B2' as const,
       cards: [card, dialogueCard, topicCard],
@@ -387,27 +387,55 @@ describe('the saved session', () => {
       revealed: false,
     };
     await service.saveSpeakingSession(session);
-    expect(await service.loadSpeakingSession()).toEqual(session);
+    expect(await service.loadSpeakingSession('B2')).toEqual(session);
+  });
+
+  // Moving from A2 to B1 and back finds A2 where it was left.
+  it('keeps each level’s cards apart', async () => {
+    const a2 = { level: 'A2' as const, cards: [card, topicCard], draft: 'اشرب', verdict: null, revealed: false };
+    const b1 = { level: 'B1' as const, cards: [dialogueCard], draft: '', verdict: null, revealed: true };
+    // Not awaited one by one: saves made in quick succession must not drop each other.
+    void service.saveSpeakingSession(a2);
+    await service.saveSpeakingSession(b1);
+    expect(await service.loadSpeakingSession('A2')).toEqual(a2);
+    expect(await service.loadSpeakingSession('B1')).toEqual(b1);
+    expect(await service.loadSpeakingSession('C1')).toBeNull();
+
+    await service.saveSpeakingSession({ ...b1, cards: [] });
+    expect(await service.loadSpeakingSession('B1')).toBeNull();
+    expect(await service.loadSpeakingSession('A2')).toEqual(a2);
+  });
+
+  it('carries over the single session saved before there was one per level', async () => {
+    const old = { level: 'A2' as const, cards: [card], draft: 'x', verdict: null, revealed: false };
+    settings.set('speakingSession', old);
+    expect(await service.loadSpeakingSession('A2')).toEqual(old);
+    // The first save moves it into the per-level set, and it is not lost.
+    await service.saveSpeakingSession({ level: 'B1', cards: [dialogueCard], draft: '', verdict: null, revealed: false });
+    expect(settings.get('speakingSession')).toBeNull();
+    expect(await service.loadSpeakingSession('A2')).toEqual(old);
   });
 
   it('is cleared when no cards are left', async () => {
     await service.saveSpeakingSession({ level: 'B1', cards: [card], draft: '', verdict: null, revealed: false });
     await service.saveSpeakingSession({ level: 'B1', cards: [], draft: '', verdict: null, revealed: false });
-    expect(await service.loadSpeakingSession()).toBeNull();
+    expect(await service.loadSpeakingSession('B1')).toBeNull();
   });
 
   it('drops what does not read as a session, and an answer whose card was dropped', async () => {
-    settings.set('speakingSession', { level: 'Z9', cards: [card] });
-    expect(await service.loadSpeakingSession()).toBeNull();
-    settings.set('speakingSession', { level: 'B1', cards: 'nope' });
-    expect(await service.loadSpeakingSession()).toBeNull();
-    settings.set('speakingSession', {
-      level: 'B1',
-      cards: [{ english: 'no scenario' }, card],
-      draft: 'for the dropped card',
-      verdict: { pass: true, feedback: 'f', corrected: 'c' },
-      revealed: true,
+    settings.set('speakingSessions', { Z9: { level: 'Z9', cards: [card] } });
+    expect(await service.loadSpeakingSession('B1')).toBeNull();
+    settings.set('speakingSessions', { B1: { level: 'B1', cards: 'nope' } });
+    expect(await service.loadSpeakingSession('B1')).toBeNull();
+    settings.set('speakingSessions', {
+      B1: {
+        level: 'B1',
+        cards: [{ english: 'no scenario' }, card],
+        draft: 'for the dropped card',
+        verdict: { pass: true, feedback: 'f', corrected: 'c' },
+        revealed: true,
+      },
     });
-    expect(await service.loadSpeakingSession()).toEqual({ level: 'B1', cards: [card], draft: '', verdict: null, revealed: false });
+    expect(await service.loadSpeakingSession('B1')).toEqual({ level: 'B1', cards: [card], draft: '', verdict: null, revealed: false });
   });
 });

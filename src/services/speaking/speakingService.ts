@@ -102,9 +102,8 @@ function isVerdict(v: unknown): v is TranslationVerdict {
   return isRecord(v) && typeof v.pass === 'boolean' && isString(v.feedback) && isString(v.corrected);
 }
 
-/** The saved session, or null when there is none or it is not usable. */
-export async function loadSpeakingSession(): Promise<SpeakingSession | null> {
-  const stored = await getSetting<unknown>(SESSION_SETTING_KEY).catch(() => null);
+/** Reads one stored session, or null when it does not read as one. */
+function readSession(stored: unknown): SpeakingSession | null {
   if (!isRecord(stored) || !isCefrLevel(stored.level) || !Array.isArray(stored.cards)) return null;
   const cards = stored.cards.filter(isExercise);
   if (cards.length === 0) return null;
@@ -119,9 +118,47 @@ export async function loadSpeakingSession(): Promise<SpeakingSession | null> {
   };
 }
 
-/** Stores the session; an empty one clears it. */
-export async function saveSpeakingSession(session: SpeakingSession): Promise<void> {
-  await setSetting(SESSION_SETTING_KEY, session.cards.length > 0 ? session : null).catch(() => undefined);
+/** One saved session per level, so moving between levels keeps each one's cards. */
+const SESSIONS_SETTING_KEY = 'speakingSessions';
+
+type StoredSessions = Partial<Record<CefrLevel, SpeakingSession>>;
+
+async function readAllSessions(): Promise<StoredSessions> {
+  const stored = await getSetting<unknown>(SESSIONS_SETTING_KEY).catch(() => null);
+  const sessions: StoredSessions = {};
+  if (isRecord(stored)) {
+    for (const value of Object.values(stored)) {
+      const session = readSession(value);
+      if (session) sessions[session.level] = session;
+    }
+  }
+  // The single session kept before there was one per level, carried over
+  // where its level has none of its own.
+  const single = readSession(await getSetting<unknown>(SESSION_SETTING_KEY).catch(() => null));
+  if (single && !sessions[single.level]) sessions[single.level] = single;
+  return sessions;
+}
+
+/** The saved session at this level, or null when there is none or it is not usable. */
+export async function loadSpeakingSession(level: CefrLevel): Promise<SpeakingSession | null> {
+  return (await readAllSessions())[level] ?? null;
+}
+
+// Saves run one after another: each rewrites the whole set, and two at once
+// (a level's last keystroke and the next level's first save) could each drop
+// the other's.
+let saving: Promise<void> = Promise.resolve();
+
+/** Stores the session under its level; an empty one clears that level only. */
+export function saveSpeakingSession(session: SpeakingSession): Promise<void> {
+  saving = saving.then(async () => {
+    const sessions = await readAllSessions();
+    if (session.cards.length > 0) sessions[session.level] = session;
+    else delete sessions[session.level];
+    await setSetting(SESSIONS_SETTING_KEY, sessions);
+    await setSetting(SESSION_SETTING_KEY, null);
+  }).catch(() => undefined);
+  return saving;
 }
 
 /** Adds one shown card to the history and stores it. Returns the new history. */

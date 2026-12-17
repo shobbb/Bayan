@@ -21,6 +21,7 @@ import {
   saveSpeakingLevel,
   saveSpeakingSession,
   type SpeakingRecent,
+  type SpeakingSession,
 } from '@/services/speaking/speakingService';
 import { glossLanguageFor } from '@/domain/glossLanguage';
 import { defineSpeakingWord } from '@/services/speaking/speakingWords';
@@ -90,24 +91,18 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadSpeakingLevel(), loadSpeakingRecent(), loadSpeakingSession()]).then(
-      ([storedLevel, storedRecent, session]) => {
+    void Promise.all([loadSpeakingLevel(), loadSpeakingRecent()])
+      .then(async ([storedLevel, storedRecent]) => {
+        const session = await loadSpeakingSession(storedLevel);
+        return { storedLevel, storedRecent, session };
+      })
+      .then(({ storedLevel, storedRecent, session }) => {
         if (cancelled) return;
         recent.current = storedRecent;
-        if (session) {
-          setLevel(session.level);
-          setQueue(session.cards);
-          setIndex(0);
-          setDraft(session.draft);
-          setVerdict(session.verdict);
-          setRevealed(session.revealed);
-          setStarted(true);
-        } else {
-          setLevel(storedLevel);
-        }
+        setLevel(storedLevel);
+        if (session) showSession(session);
         setRestored(true);
-      },
-    );
+      });
     return () => {
       cancelled = true;
     };
@@ -136,6 +131,16 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     },
     [config],
   );
+
+  /** Puts a saved level's cards back on screen, as they were left. No call. */
+  const showSession = (session: SpeakingSession) => {
+    setQueue(session.cards);
+    setIndex(0);
+    setDraft(session.draft);
+    setVerdict(session.verdict);
+    setRevealed(session.revealed);
+    setStarted(true);
+  };
 
   const resetAnswer = () => {
     setDraft('');
@@ -189,27 +194,30 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     fetchBatch(level);
   };
 
+  /**
+   * Each level keeps its own cards. Choosing one puts the current level's away
+   * (already saved as it went) and brings back that level's, where it was left;
+   * a level with none shows Start. Choosing a level never asks for cards.
+   */
   const chooseLevel = (next: CefrLevel) => {
     if (next === level) return;
     setLevel(next);
     void saveSpeakingLevel(next).catch(() => undefined);
-    // Mid-practice, the cards at the old level are put away and Start comes
-    // back for the new one: choosing a level is not asking for cards, and
-    // nothing is called until Start is pressed.
-    if (started) {
-      setStarted(false);
-      setMayFetch(false);
-      generation.current += 1;
-      fetching.current = false;
-      setQueue([]);
-      setIndex(0);
-      setFetchingBatch(false);
-      setLoadFailure(null);
-      setReplacing(false);
-      resetAnswer();
-      // The saved place was at the old level; reopening must not bring it back.
-      void saveSpeakingSession({ level: next, cards: [], draft: '', verdict: null, revealed: false });
-    }
+    setStarted(false);
+    setMayFetch(false);
+    generation.current += 1;
+    const ticket = generation.current;
+    fetching.current = false;
+    setQueue([]);
+    setIndex(0);
+    setFetchingBatch(false);
+    setLoadFailure(null);
+    setReplacing(false);
+    resetAnswer();
+    void loadSpeakingSession(next).then((session) => {
+      // Only if no other level was chosen meanwhile.
+      if (session && ticket === generation.current) showSession(session);
+    });
   };
 
   const exercise = queue[index] ?? null;
