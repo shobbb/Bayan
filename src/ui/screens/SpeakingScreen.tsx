@@ -193,18 +193,22 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     if (next === level) return;
     setLevel(next);
     void saveSpeakingLevel(next).catch(() => undefined);
-    // Mid-practice, the cards start over at the new level; before Start, this
-    // only chooses where Start begins.
+    // Mid-practice, the cards at the old level are put away and Start comes
+    // back for the new one: choosing a level is not asking for cards, and
+    // nothing is called until Start is pressed.
     if (started) {
-      setMayFetch(true);
+      setStarted(false);
+      setMayFetch(false);
       generation.current += 1;
       fetching.current = false;
       setQueue([]);
       setIndex(0);
       setFetchingBatch(false);
+      setLoadFailure(null);
       setReplacing(false);
       resetAnswer();
-      fetchBatch(next);
+      // The saved place was at the old level; reopening must not bring it back.
+      void saveSpeakingSession({ level: next, cards: [], draft: '', verdict: null, revealed: false });
     }
   };
 
