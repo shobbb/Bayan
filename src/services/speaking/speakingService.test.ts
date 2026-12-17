@@ -207,6 +207,10 @@ describe('gradeTranslationAnswer', () => {
       feedbackLanguage: 'arabic',
     });
     expect(verdict).toEqual({ pass: false, feedback: 'نَقْصٌ', corrected: 'أَشْرَبُ الشَّايَ.' });
+    // Marked on its own route, a stronger model than the one writing the cards.
+    expect(llm.grade.mock.calls[0]?.[1]).toBe(DEFAULT_APP_CONFIG.models.translationGrading);
+    expect(DEFAULT_APP_CONFIG.models.translationGrading).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    expect(DEFAULT_APP_CONFIG.models.translation.model).toBe('claude-sonnet-5');
   });
 });
 

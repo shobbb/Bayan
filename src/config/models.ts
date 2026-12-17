@@ -13,7 +13,8 @@ export type QueryKind =
   | 'distractorGeneration' // multiple-choice wrong answers
   | 'wordGlossing' // translations for words met in published text
   | 'comprehension' // questions on an article, and marking free answers to them
-  | 'translation' // English sentences to translate into Arabic, and marking the translations
+  | 'translation' // English sentences to translate into Arabic, with a model translation each
+  | 'translationGrading' // marking the learner's translations into Arabic
   | 'diacritization'; // optional: re-vowel existing text
 
 /**
@@ -90,8 +91,15 @@ export const DEFAULT_MODEL_ROUTES: ModelRoutes = {
   // a reader who understood that they did not, so medium.
   comprehension: { model: DEFAULT_MODEL, maxTokens: 8000, effort: 'medium' },
   // Writes English sentences at a chosen level, each with a vowelled model
-  // translation, and marks the learner's translations. A wrong verdict tells a
-  // learner who got it right that they did not, so medium, as comprehension.
+  // translation.
   translation: { model: DEFAULT_MODEL, maxTokens: 8000, effort: 'medium' },
+  // Marks the learner's translations, and corrects them. Its own route, on a
+  // stronger model, because the default contradicted itself: it corrected an
+  // answer, then marked the correction wrong and asked for the original back.
+  // Two contradictory corrections mean one is false, and a false correction
+  // is taught as fact — so this is where accuracy is bought, not consistency.
+  // The learner chose this model and effort. The ceiling covers the thinking
+  // `high` spends before the short JSON verdict.
+  translationGrading: { model: 'claude-opus-5-5', maxTokens: 16000, effort: 'high' },
   diacritization: { model: DEFAULT_MODEL, maxTokens: 8000, effort: 'high' },
 };

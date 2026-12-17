@@ -264,7 +264,7 @@ export async function gradeTranslationAnswer(
       ...(exercise.passage ? { passage: exercise.passage } : {}),
       feedbackLanguage: feedbackLanguage(level),
     },
-    config.models.translation,
+    config.models.translationGrading,
     await requireKey(),
     config.generation.maxValidationRetries,
   );

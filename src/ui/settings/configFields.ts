@@ -104,7 +104,12 @@ const QUERY_KINDS: ReadonlyArray<{ kind: QueryKind; label: string; help: string 
   {
     kind: 'translation',
     label: 'Translation practice',
-    help: 'Writes the English sentences for Speaking at the level you pick, five to a call with a model Arabic translation each, and marks each translation you submit, one call per submission.',
+    help: 'Writes the cards for Speaking at the level you pick, five to a call, each with a model Arabic translation.',
+  },
+  {
+    kind: 'translationGrading',
+    label: 'Translation marking',
+    help: 'Marks and corrects each translation you submit in Speaking, one call per check. On a stronger model than the cards, because a wrong correction is taught as if it were right.',
   },
   {
     kind: 'distractorGeneration',
