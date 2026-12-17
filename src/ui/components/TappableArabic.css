@@ -1,0 +1,5 @@
+/* Takes its size from where it sits, not the reader's body size. */
+.tappable-arabic.arabic-text {
+  font-size: inherit;
+  line-height: inherit;
+}

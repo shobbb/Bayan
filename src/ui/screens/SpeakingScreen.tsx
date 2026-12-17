@@ -22,6 +22,10 @@ import {
   saveSpeakingSession,
   type SpeakingRecent,
 } from '@/services/speaking/speakingService';
+import { glossLanguageFor } from '@/domain/glossLanguage';
+import { defineSpeakingWord } from '@/services/speaking/speakingWords';
+import { GlossPanel } from '@/ui/components/GlossPanel';
+import { TappableArabic, type WordPick } from '@/ui/components/TappableArabic';
 import './SpeakingScreen.css';
 
 export interface SpeakingScreenProps {
@@ -68,6 +72,13 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   // Set once the saved session has been read, so it is not overwritten by
   // the empty state the screen starts with.
   const [restored, setRestored] = useState(false);
+  /** The Arabic word tapped for its definition, if any. */
+  const [pick, setPick] = useState<WordPick | null>(null);
+  // Bumped after a definition is written, so every piece of Arabic on the
+  // card shows it, not only the one tapped.
+  const [wordsVersion, setWordsVersion] = useState(0);
+  const [defining, setDefining] = useState(false);
+  const [defineFailure, setDefineFailure] = useState<Failure | null>(null);
 
   // Shown sentences and situations, kept between visits, so each call is told
   // what to stay away from.
@@ -133,7 +144,43 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
     setRevealed(false);
     setScenarioDraft(null);
     setReplaceFailure(null);
+    setPick(null);
+    setDefineFailure(null);
   };
+
+  const words = {
+    pick,
+    onPick: (next: WordPick | null) => {
+      setPick(next);
+      setDefineFailure(null);
+    },
+    version: wordsVersion,
+  };
+
+  /** One word, in its sentence, only when asked: a call on the reader's key. */
+  const define = (replace: boolean) => {
+    if (!pick || defining) return;
+    const asked = pick;
+    setDefining(true);
+    setDefineFailure(null);
+    defineSpeakingWord(asked.text, asked.segments, asked.index, config, replace)
+      .then((segments) => {
+        setPick((current) =>
+          current && current.block === asked.block && current.text === asked.text
+            ? { ...current, segments }
+            : current,
+        );
+        setWordsVersion((v) => v + 1);
+      })
+      .catch((error: unknown) => setDefineFailure(describeFailure(error)))
+      .finally(() => setDefining(false));
+  };
+
+  const picked = pick ? pick.segments[pick.index] : undefined;
+  const glossItem =
+    picked && picked.gloss !== null
+      ? { arabic: picked.text, forms: picked.forms, gloss: picked.gloss }
+      : null;
 
   const start = () => {
     if (!level) return;
@@ -255,7 +302,7 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
   const feedbackInArabic = level !== null && feedbackLanguage(level) === 'arabic';
 
   return (
-    <div className="speaking has-bottom-nav">
+    <div className={'speaking has-bottom-nav' + (glossItem ? ' speaking--gloss-open' : '')}>
       <h1 className="speaking__title">Speaking</h1>
       <p className="speaking__note">
         Say it in Arabic. Type, or tap the keyboard&rsquo;s microphone and speak.
@@ -384,7 +431,9 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
                   <span className="speaking__speaker">
                     {line.speaker === 'you' ? 'أَنْتَ' : exercise.dialogue!.partner}
                   </span>
-                  <p className="speaking__line-text">{line.arabic}</p>
+                  <div className="speaking__line-text">
+                    <TappableArabic block={`line${i}`} text={line.arabic} {...words} />
+                  </div>
                 </div>
               ))}
             </div>
@@ -394,9 +443,9 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
           {exercise.passage && (
             <div className="speaking__passage">
               <p className="speaking__label">You&rsquo;ve said</p>
-              <p className="speaking__passage-text" dir="rtl" lang="ar">
-                {exercise.passage.join(' ')}
-              </p>
+              <div className="speaking__passage-text">
+                <TappableArabic block="passage" text={exercise.passage.join(' ')} {...words} />
+              </div>
             </div>
           )}
 
@@ -432,26 +481,28 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
               role="status"
             >
               <p className="speaking__verdict-label">{verdict.pass ? 'Correct' : 'Not yet'}</p>
-              <p
-                className={'speaking__feedback' + (feedbackInArabic ? ' speaking__feedback--ar' : '')}
-                dir={feedbackInArabic ? 'rtl' : 'ltr'}
-                lang={feedbackInArabic ? 'ar' : 'en'}
-              >
-                {verdict.feedback}
-              </p>
+              {feedbackInArabic ? (
+                <div className="speaking__feedback speaking__feedback--ar">
+                  <TappableArabic block="feedback" text={verdict.feedback} {...words} />
+                </div>
+              ) : (
+                <p className="speaking__feedback" dir="ltr" lang="en">
+                  {verdict.feedback}
+                </p>
+              )}
               <p className="speaking__label">Your sentence, corrected</p>
-              <p dir="rtl" lang="ar" className="speaking__arabic">
-                {verdict.corrected}
-              </p>
+              <div className="speaking__arabic">
+                <TappableArabic block="corrected" text={verdict.corrected} {...words} />
+              </div>
               {/* Only when it says it differently: the corrected sentence and
                   the model translation are often the same words, and showing
                   both doubled the text for nothing. */}
               {!nearlySame(verdict.corrected, exercise.reference) && (
                 <>
                   <p className="speaking__label">Another way to say it</p>
-                  <p dir="rtl" lang="ar" className="speaking__arabic">
-                    {exercise.reference}
-                  </p>
+                  <div className="speaking__arabic">
+                    <TappableArabic block="reference" text={exercise.reference} {...words} />
+                  </div>
                 </>
               )}
             </div>
@@ -460,9 +511,9 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
           {revealed && !verdict && (
             <div className="speaking__verdict" role="status">
               <p className="speaking__label">Answer</p>
-              <p dir="rtl" lang="ar" className="speaking__arabic">
-                {exercise.reference}
-              </p>
+              <div className="speaking__arabic">
+                <TappableArabic block="reference" text={exercise.reference} {...words} />
+              </div>
             </div>
           )}
 
@@ -540,6 +591,34 @@ export function SpeakingScreen({ onOpenSettings }: SpeakingScreenProps) {
         <p className="speaking__note" role="status">
           Writing sentences…
         </p>
+      )}
+      {glossItem && picked && (
+        <div className="speaking__gloss">
+          {defineFailure && !defining && (
+            <p className="speaking__failure speaking__gloss-failure" role="status">
+              {defineFailure.message}
+              {defineFailure.settingsWillHelp && (
+                <>
+                  {' '}
+                  <button type="button" className="btn btn--text btn--inline" onClick={onOpenSettings}>
+                    Open Settings
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+          <GlossPanel
+            item={glossItem}
+            language={glossLanguageFor(config.generation.arabicOnlyDefinitions)}
+            onDefine={glossItem.gloss === '' ? () => define(false) : undefined}
+            onRedefine={
+              glossItem.gloss !== '' && picked.glossSource !== 'publisher'
+                ? () => define(true)
+                : undefined
+            }
+            defining={defining}
+          />
+        </div>
       )}
     </div>
   );

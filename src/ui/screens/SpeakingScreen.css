@@ -226,3 +226,33 @@
   line-height: 2;
   color: var(--ink);
 }
+
+/*
+  Tap-to-define: the reader's gloss panel, raised to sit on the tab bar rather
+  than under it, and the page given room so the last lines can scroll clear.
+*/
+.speaking__gloss .gloss-panel {
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  height: var(--gloss-panel-height);
+  padding-bottom: var(--space-4);
+  z-index: 9;
+}
+
+.speaking__gloss-failure {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(var(--bottom-nav-height) + var(--gloss-panel-height) + env(safe-area-inset-bottom, 0px));
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  background: var(--ground);
+  border-top: 1px solid var(--rule);
+  z-index: 9;
+}
+
+.speaking--gloss-open {
+  padding-bottom: calc(76px + var(--gloss-panel-height) + env(safe-area-inset-bottom, 0px));
+}
+
+.speaking {
+  --bottom-nav-height: 55px;
+}

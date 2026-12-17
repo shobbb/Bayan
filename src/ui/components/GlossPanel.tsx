@@ -12,9 +12,12 @@ export interface GlossPanelProps {
   /** Which language the definition is written in (§13); English by default. */
   language?: GlossLanguage;
   /** Whether the word currently shown is flagged "didn't know". */
-  isNotKnown: boolean;
-  /** Toggle the "didn't know" flag on the word currently shown. */
-  onToggleNotKnown: () => void;
+  isNotKnown?: boolean;
+  /**
+   * Toggle the "didn't know" flag on the word currently shown. Absent ⇒ no
+   * button: Speaking shows definitions without flagging words.
+   */
+  onToggleNotKnown?: () => void;
   /**
    * Fetch a translation for the word currently shown. Offered only when it has
    * none — a single-word model call, which is why it can sit behind a tap where
@@ -47,7 +50,7 @@ export interface GlossPanelProps {
 export function GlossPanel({
   item,
   language = 'english',
-  isNotKnown,
+  isNotKnown = false,
   onToggleNotKnown,
   onDefine,
   onRedefine,
@@ -99,14 +102,16 @@ export function GlossPanel({
               Arabic definition wraps to two lines on a phone, which is enough to
               push an inline button past the bottom of the screen. */}
           <div className="gloss-panel__actions">
-            <button
-              type="button"
-              className={'btn btn--secondary btn--small gloss-panel__flag' + (isNotKnown ? ' gloss-panel__flag--on' : '')}
-              aria-pressed={isNotKnown}
-              onClick={onToggleNotKnown}
-            >
-              Didn’t know
-            </button>
+            {onToggleNotKnown && (
+              <button
+                type="button"
+                className={'btn btn--secondary btn--small gloss-panel__flag' + (isNotKnown ? ' gloss-panel__flag--on' : '')}
+                aria-pressed={isNotKnown}
+                onClick={onToggleNotKnown}
+              >
+                Didn’t know
+              </button>
+            )}
             {onRedefine && (
               <button
                 type="button"
